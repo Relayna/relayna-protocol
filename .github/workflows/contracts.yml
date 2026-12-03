@@ -1,17 +1,91 @@
 name: Protocol contracts
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
-    runs-on: ubuntu-latest
+  quality:
+    name: Formatting and linting
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: python -m pip install -r tests/requirements.txt
-      - run: python -m unittest discover -s tests -v
+      - name: Install CI dependencies
+        run: python -m pip install -r tests/requirements-ci.txt
+      - name: Check formatting
+        id: formatting
+        run: python -m ruff format --check deploy tests
+      - name: Lint Python
+        if: ${{ !cancelled() && steps.formatting.outcome != 'skipped' }}
+        run: python -m ruff check deploy tests
+
+  verify:
+    name: verify
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install CI dependencies
+        run: python -m pip install -r tests/requirements-ci.txt
+      - name: Verify deployment test tools
+        run: |
+          docker compose version
+          helm version --short
+      - name: Run unit tests
+        id: tests
+        run: python -m coverage run --branch --source=deploy -m unittest discover -s tests -v
+      - name: Report coverage
+        shell: bash
+        run: |
+          python -m coverage xml
+          python -m coverage report --format=markdown --fail-under=45 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage report
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-coverage
+          path: coverage.xml
+          if-no-files-found: error
+
+  security:
+    name: Vulnerability scans
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install vulnerability scanners
+        id: scanners
+        run: python -m pip install bandit==1.9.4 pip-audit==2.10.1 zizmor==1.33.1
+      - name: Scan Python deployment code
+        run: python -m bandit -r deploy --severity-level medium --confidence-level medium
+      - name: Scan GitHub Actions workflows
+        if: ${{ !cancelled() && steps.scanners.outcome == 'success' }}
+        run: zizmor --offline --format github .github/workflows
+      - name: Audit Python dependencies
+        if: ${{ !cancelled() && steps.scanners.outcome == 'success' }}
+        run: python -m pip_audit --strict -r tests/requirements-ci.txt

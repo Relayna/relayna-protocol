@@ -3,8 +3,8 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import time
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -24,8 +24,10 @@ def request(url, path, *, token=None, payload=None, method="GET", expected=200, 
         headers["Content-Type"] = "application/json"
         data = json.dumps(payload).encode()
     call = Request(url + path, data=data, headers=headers, method=method)
+    if call.type not in {"http", "https"}:
+        raise ValueError("Reference endpoints must use HTTP or HTTPS")
     try:
-        response = urlopen(call, timeout=15)
+        response = urlopen(call, timeout=15)  # nosec B310
     except HTTPError as error:
         response = error
     with response:
@@ -211,7 +213,9 @@ def exercise(gateway, key, studio, studio_token, flags, baseline, studio_usage):
     require(resumed == [event_id for event_id, _ in statuses[1:]] and latest_id in resumed, "SSE resumes exclusively")
     gap = proxy("/history/" + task_id + "?" + urlencode({"after": cursor}), expected=410)
     require(gap == {"detail": {"earliest_event_id": first_id}}, "history reports the retained replay boundary")
-    require(events(task_id, cursor) == [("gap", None, {"earliest_event_id": first_id})], "SSE reports gap with no cursor")
+    require(
+        events(task_id, cursor) == [("gap", None, {"earliest_event_id": first_id})], "SSE reports gap with no cursor"
+    )
 
     detail = request(studio, f"/studio/tasks/{REGISTRATION}/{task_id}", token=studio_token)
     require(detail["latest_status"]["event"] == terminal, "Studio reads the same terminal result")
@@ -230,7 +234,9 @@ def exercise(gateway, key, studio, studio_token, flags, baseline, studio_usage):
         proxy("/tasks/" + cursor + "/cancel", method="POST", expected=404)
         proxy("/tasks/" + task_id + "/cancel", method="POST", expected=409)
         usage = proxy("/tasks/" + task_id + "/usage")
-        require(usage["task_id"] == task_id and usage["service"] == REGISTRATION, "Gateway usage is scoped to the same task")
+        require(
+            usage["task_id"] == task_id and usage["service"] == REGISTRATION, "Gateway usage is scoped to the same task"
+        )
         if studio_usage:
             projected_usage = detail["history"].get("gateway_usage")
             require(projected_usage is not None and projected_usage["source_available"], "Studio reaches Gateway usage")
@@ -256,12 +262,20 @@ def main():
                 local[name] = value
     admin = os.getenv("RELAYNA_GATEWAY_ADMIN_TOKEN", local.get("RELAYNA_GATEWAY_ADMIN_TOKEN"))
     studio_token = os.getenv("RELAYNA_STUDIO_OPERATOR_TOKEN", local.get("RELAYNA_STUDIO_OPERATOR_TOKEN"))
-    studio_usage = bool(os.getenv("RELAYNA_STUDIO_GATEWAY_USAGE_TOKEN", local.get("RELAYNA_STUDIO_GATEWAY_USAGE_TOKEN")))
+    studio_usage = bool(
+        os.getenv("RELAYNA_STUDIO_GATEWAY_USAGE_TOKEN", local.get("RELAYNA_STUDIO_GATEWAY_USAGE_TOKEN"))
+    )
     if not admin or not studio_token:
         parser.error("Supply the Gateway and Studio operator credentials")
-    control, studio, gateway, upstream = (value.rstrip("/") for value in (
-        args.control, args.studio, args.gateway, args.sdk_upstream,
-    ))
+    control, studio, gateway, upstream = (
+        value.rstrip("/")
+        for value in (
+            args.control,
+            args.studio,
+            args.gateway,
+            args.sdk_upstream,
+        )
+    )
     until_ready(control, "/admin-ui/readyz")
     until_ready(studio, "/studio/auth/config")
     key = provision_gateway(control, admin, upstream, args.key_file)

@@ -3,11 +3,11 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import subprocess
 import tempfile
+from pathlib import Path
 
 DEPLOY = Path(__file__).resolve().parent
 IMAGES = {
@@ -65,15 +65,28 @@ def build(names, lock):
             if name == "sdk":
                 context = DEPLOY
                 build_args = [
-                    "--build-context", f"sdk={work / 'sdk'}",
-                    "--build-context", f"spooltail={work / 'spooltail'}",
-                    "--label", f"org.relayna.spooltail.revision={sources['spooltail']['commit']}",
+                    "--build-context",
+                    f"sdk={work / 'sdk'}",
+                    "--build-context",
+                    f"spooltail={work / 'spooltail'}",
+                    "--label",
+                    f"org.relayna.spooltail.revision={sources['spooltail']['commit']}",
                 ]
             run(
-                "docker", "buildx", "build", "--load", "-t", image, "-f", str(context / dockerfile),
-                "--label", f"org.opencontainers.image.source={source['repository']}",
-                "--label", f"org.opencontainers.image.revision={source['commit']}",
-                *build_args, str(context),
+                "docker",
+                "buildx",
+                "build",
+                "--load",
+                "-t",
+                image,
+                "-f",
+                str(context / dockerfile),
+                "--label",
+                f"org.opencontainers.image.source={source['repository']}",
+                "--label",
+                f"org.opencontainers.image.revision={source['commit']}",
+                *build_args,
+                str(context),
             )
 
 
