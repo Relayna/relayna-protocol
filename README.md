@@ -26,3 +26,15 @@ Run the contract checks with Python 3.12 or newer. The dependencies are for veri
 python -m pip install -r tests/requirements.txt
 python -m unittest discover -s tests -v
 ```
+
+To run the formatting, linting, and coverage checks used by GitHub Actions, install the CI dependencies. Docker Compose and Helm enable the deployment rendering tests.
+
+```sh
+python -m pip install -r tests/requirements-ci.txt
+python -m ruff format --check deploy tests
+python -m ruff check deploy tests
+python -m coverage run --branch --source=deploy -m unittest discover -s tests -v
+python -m coverage report --fail-under=45
+```
+
+GitHub Actions publishes a coverage summary and a downloadable XML report for the Python deployment scripts. The security job scans the Python deployment code, GitHub Actions workflows, and direct and transitive Python CI dependencies. It runs on pushes, pull requests, and a weekly schedule.

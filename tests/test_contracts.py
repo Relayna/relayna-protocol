@@ -9,22 +9,24 @@ from openapi_spec_validator.readers import read_from_filename
 from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
-
 CONTRACT = Path(__file__).resolve().parents[1] / "contracts" / "v1.0"
 OPENAPI, OPENAPI_URI = read_from_filename(str(CONTRACT / "openapi.yaml"))
 GATEWAY_OPENAPI, GATEWAY_URI = read_from_filename(str(CONTRACT / "gateway.openapi.yaml"))
 SCHEMAS = {
-    path.name: json.loads(path.read_text(encoding="utf-8"))
-    for path in (CONTRACT / "schemas").glob("*.schema.json")
+    path.name: json.loads(path.read_text(encoding="utf-8")) for path in (CONTRACT / "schemas").glob("*.schema.json")
 }
 TASK_SCHEMA = "task-envelope.schema.json"
 STATUS_SCHEMA = "status-event.schema.json"
-REGISTRY = Registry().with_resources(
-    ((CONTRACT / "schemas" / name).as_uri(), DRAFT202012.create_resource(schema))
-    for name, schema in SCHEMAS.items()
-).with_resources(
-    (uri, DRAFT202012.create_resource(document))
-    for uri, document in ((OPENAPI_URI, OPENAPI), (GATEWAY_URI, GATEWAY_OPENAPI))
+REGISTRY = (
+    Registry()
+    .with_resources(
+        ((CONTRACT / "schemas" / name).as_uri(), DRAFT202012.create_resource(schema))
+        for name, schema in SCHEMAS.items()
+    )
+    .with_resources(
+        (uri, DRAFT202012.create_resource(document))
+        for uri, document in ((OPENAPI_URI, OPENAPI), (GATEWAY_URI, GATEWAY_OPENAPI))
+    )
 )
 
 

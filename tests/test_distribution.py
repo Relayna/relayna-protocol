@@ -1,10 +1,10 @@
 import json
 import os
-from pathlib import Path
 import runpy
 import shutil
 import subprocess
 import unittest
+from pathlib import Path
 
 import yaml
 
@@ -39,7 +39,17 @@ class DistributionTests(unittest.TestCase):
             "RELAYNA_STUDIO_OPERATOR_TOKEN": "test",
         }
         spec = subprocess.check_output(
-            ["docker", "compose", "-f", str(DEPLOY / "compose.yaml"), "--profile", "studio", "config", "--format", "json"],
+            [
+                "docker",
+                "compose",
+                "-f",
+                str(DEPLOY / "compose.yaml"),
+                "--profile",
+                "studio",
+                "config",
+                "--format",
+                "json",
+            ],
             env=environment,
             text=True,
         )
@@ -49,7 +59,9 @@ class DistributionTests(unittest.TestCase):
             self.assertTrue(all(port["host_ip"] == "127.0.0.1" for port in services[key]["ports"]))
         self.assertEqual(services["studio-migrate"]["command"], ["alembic", "upgrade", "head"])
         self.assertEqual(services["sdk"]["environment"]["SPOOLTAIL_TARGET"], "spooltail:7443")
-        self.assertEqual(services["studio-backend"]["environment"]["RELAYNA_STUDIO_CAPABILITY_REFRESH_ALLOWED_HOSTS"], "sdk,gateway")
+        self.assertEqual(
+            services["studio-backend"]["environment"]["RELAYNA_STUDIO_CAPABILITY_REFRESH_ALLOWED_HOSTS"], "sdk,gateway"
+        )
 
     @unittest.skipUnless(shutil.which("helm"), "Helm is needed to render the chart")
     def test_helm_profiles_render_persistent_single_node_services(self):
@@ -79,4 +91,7 @@ class DistributionTests(unittest.TestCase):
                     init = pod["initContainers"]
                     self.assertEqual(init[0]["command"], ["alembic", "upgrade", "head"])
                     environment = {item["name"]: item.get("value") for item in pod["containers"][0]["env"]}
-                    self.assertEqual(environment["RELAYNA_STUDIO_CAPABILITY_REFRESH_ALLOWED_HOSTS"], "reference-sdk,reference-gateway")
+                    self.assertEqual(
+                        environment["RELAYNA_STUDIO_CAPABILITY_REFRESH_ALLOWED_HOSTS"],
+                        "reference-sdk,reference-gateway",
+                    )
