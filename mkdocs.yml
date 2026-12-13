@@ -1,4 +1,5 @@
 site_name: Relayna Protocol
+site_url: https://relayna.github.io/relayna-protocol/
 site_description: Trace and validate Relayna v1.0 tasks, status, replay and usage.
 strict: true
 theme:
