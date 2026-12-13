@@ -1,7 +1,53 @@
-site_name: Relayna Ecosystem
-repo_url: https://github.com/Relayna/relayna-protocol
-docs_dir: docs
+site_name: Relayna Protocol
+site_url: https://relayna.github.io/relayna-protocol/
+site_description: Trace and validate Relayna v1.0 tasks, status, replay and usage.
+strict: true
+theme:
+  name: material
+  font: false
+  icon:
+    logo: material/file-document-check-outline
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+extra_css:
+  - assets/protocol.css
+plugins:
+  - search
+markdown_extensions:
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
 nav:
-  - Architecture: index.md
-  - Local quickstart: quickstart.md
-  - Component releases: components.md
+  - Profiles and ownership: index.md
+  - Work with v1.0:
+      - Trace a task: trace.md
+      - Validate the fixtures: validation.md
+      - Check compatibility: components.md
+  - Local integration:
+      - Reproduce the pinned stack: quickstart.md
+  - Specification on GitHub:
+      - Protocol repository: https://github.com/Relayna/relayna-protocol
+      - Wire contracts: https://github.com/Relayna/relayna-protocol/tree/main/contracts/v1.0
+      - SDK service: https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/openapi.yaml
+      - Gateway usage: https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/gateway.openapi.yaml

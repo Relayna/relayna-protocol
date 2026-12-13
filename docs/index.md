@@ -1,9 +1,35 @@
-# Relayna ecosystem
+# Relayna Protocol
 
-![Gateway, SDK, Spooltail, Cell, and Studio share the Relayna Protocol.](architecture.svg)
+Use the **v1.0 single-task profile** to submit a task once, follow its status across worker attempts and recover the result after a disconnect. The profile describes a trusted, same-machine deployment with a Spooltail-backed SDK service.
 
-Gateway applies caller policy and routes tasks to the registered service. The Python SDK publishes tasks and runs handlers. Spooltail owns the work journal and task results. Studio reads status and broker history through the SDK and can correlate Gateway usage. Standalone Cell can run a handler in gVisor and record scoped inference observations.
+[Validate the examples locally](validation.md) · [Trace task-42](trace.md) · [Check version compatibility](components.md)
 
-- [Local quickstart](quickstart.md)
-- [Component releases and immutable image selection](components.md)
-- [Protocol v1.0, JSON Schemas, and OpenAPI](https://github.com/Relayna/relayna-protocol/tree/main/contracts/v1.0)
+[![The SDK publishes task-42. One worker attempt emits processing and completed. Resuming after status-r9 returns status-h3 and the doubled result.](architecture.svg)](architecture.svg)
+
+*The client can lose its connection after the first status and recover the next event by ID. The publication acknowledgment alone says nothing about the result.*
+
+## Choose a deployment profile
+
+These [Relayna deployment profiles](https://github.com/Relayna/relayna/blob/main/docs/deployment-profiles.md) add components to the same task flow. For the current installers use [Relayna Deploy](https://github.com/Relayna/relayna-deploy). For client and worker code see [Relayna Examples](https://github.com/Relayna/relayna-examples).
+
+| Profile | Add to the previous profile | What to verify |
+| --- | --- | --- |
+| Developer | [SDK](https://github.com/Relayna/relayna-sdk/blob/main/docs/spooltail.md) and [Spooltail](https://github.com/Relayna/relayna-spooltail) | The SDK publishes and runs the handler. Spooltail retains work, leases, status and results. Read the final event through the SDK. |
+| Observable agents | [Studio](https://github.com/Relayna/relayna-studio) | Studio discovers the SDK service and reads its history. Compare the terminal event with SDK status. |
+| Governed platform | [Gateway](https://github.com/Relayna/relayna-gateway/blob/main/docs/relayna-task-services.md) | Gateway enforces the caller's grant, forwards registered task routes and serves its own usage ledger. Check access under the correct registration. |
+| Secure autonomous agents | [Cell](https://github.com/Relayna/relayna-cell) | Cell isolates execution and records audit evidence. Follow a trusted Cell ID from the SDK attempt when available. |
+
+The [bundled compatibility stack](quickstart.md) has separate core and Studio options. Its core already includes Gateway. Both options run a native echo handler by default.
+
+## Find the contract to implement
+
+Use the [wire specification](https://github.com/Relayna/relayna-protocol/tree/main/contracts/v1.0) for lifecycle rules. Keep the entire `contracts/v1.0/` directory together so relative schema references resolve. Links here follow main. Pin a commit for a reproducible integration.
+
+| Boundary | Source under `contracts/v1.0/` |
+| --- | --- |
+| SDK routes, HTTP responses and server-sent events | [openapi.yaml](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/openapi.yaml) and [sdk-http.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/sdk-http.schema.json) |
+| Submission, canonical work and status | [task-envelope.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/task-envelope.schema.json) and [status-event.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/status-event.schema.json) |
+| Discovery, broker counters and Cell inference | [service-capability.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/service-capability.schema.json) and [observations.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/observations.schema.json) |
+| Gateway task usage | [gateway.openapi.yaml](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/gateway.openapi.yaml) and [task-usage.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/task-usage.schema.json) |
+
+[Spooltail owns the native Protobuf service](https://github.com/Relayna/relayna-spooltail/blob/272f9c694b3513df1e1a028066af2ad650b87a35/proto/spooltail/v1/spooltail.proto). Broker offsets and lease generations stay inside the adapter. Use the SDK's status event IDs as replay cursors.

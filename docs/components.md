@@ -1,4 +1,45 @@
-# Component releases
+# Check version compatibility
+
+## Identify the version you are testing
+
+At the [verified main revision](https://github.com/Relayna/relayna-protocol/commit/73272a77fa9bd8e6130ec3c95fed62da2dc287f8), Protocol had no release tags or GitHub releases. **v1.0** names the single-task contract directory. Use the commit and directory together to identify the source you validated. The examples, tests and bundled deployment scripts describe that checkout. Component releases advance independently.
+
+| Value | What it tells you |
+| --- | --- |
+| `spec_version: "1.0"` | Wire semantics of a task or status envelope. OpenAPI's `3.1.1` and JSON Schema's Draft 2020-12 identify document formats. |
+| `relayna_version` | SDK version reported by the running service. The OpenAPI example value is illustrative. |
+| `feature_flags` and `supported_routes` | Operations the SDK advertises for this service. Caller grants still apply. |
+| [`deploy/sources.json`](https://github.com/Relayna/relayna-protocol/blob/main/deploy/sources.json) | Five source revisions for the compatibility fixture. A newer tag in one component does not establish compatibility with the other four. |
+
+From the Protocol root with Git and Python 3.12, record the checkout and read the pins before building.
+
+```sh
+git rev-parse HEAD
+python3 -m json.tool deploy/sources.json
+```
+
+Expect the Protocol SHA followed by repository and commit pairs for Gateway, SDK, Studio, Spooltail and Cell. Review local changes as well. Stop if a pin differs from the set you intended to test.
+
+## Discover the service
+
+Read `GET /relayna/capabilities` from the SDK or use the authorized Gateway registration prefix. For the [local compatibility fixture](quickstart.md#inspect-a-task-by-hand) the prefix is `/services/reference`. Check for `topology_kind: spooltail`, `service_metadata.compatibility: capabilities_v1` and the relevant route IDs. Confirm the operation's flag before relying on it.
+
+| Feature flag | Enabled behavior |
+| --- | --- |
+| `spooltail.task_history.v1` | Task-scoped history at `GET /history/{task_id}`. The older query-based `GET /history` has a separate contract. |
+| `spooltail.cancel.v1` | Durable cancellation intent. Only enable with a broker that supports atomic settlement as `cancelled`. |
+| `spooltail.broker.v1` | Broker-wide counters at the SDK's `GET /relayna/broker`. The version can be absent. |
+
+When discovery fails, check registration and access before proceeding. If an optional flag is absent, skip that operation. An older client can still use the supported submission and read routes. Existing RabbitMQ, Redis and alias behavior lies outside this Spooltail profile.
+
+## Review a proposed change
+
+- Add optional fields to extensible envelopes only when an older reader can safely ignore them. Omit unset optional fields when producing a canonical envelope.
+- Check the exact schema at each boundary. HTTP submissions and acceptance bodies reject unknown fields. A valid work record can be an invalid request.
+- Version a new required field, a change in meaning or different replay semantics separately. For example, returning the cursor event again would break exclusive resume even if every event still validated.
+- Run the [fixture suite](validation.md) and check the [task trace](trace.md) before adopting a new source set. Validate runtime behavior with the owners of the affected services.
+
+## Component releases
 
 The component repositories each own their release channel. The development stack selects a compatible set, and GitHub access follows the existing access policies for each component.
 
@@ -11,23 +52,28 @@ The component repositories each own their release channel. The development stack
 | Spooltail | [Broker and Python client releases](https://github.com/Relayna/relayna-spooltail/releases) | Select the broker separately from its portable Python wheel. The reference build uses the portable package at the recorded broker source revision. Cancellation requires a broker with atomic `cancelled` support. |
 | Cell | [Cell releases](https://github.com/Relayna/relayna-cell/releases) | Install the standalone launcher and reference OCI image from the recorded source revision or use a compatible release. |
 
-The independent release workflow uses `sdk-vX.Y.Z` for the SDK and `studio-vX.Y.Z` for Studio. Earlier combined releases are in the [original release archive](https://github.com/sarattha/relayna/releases). Cell uses `cell-vX.Y.Z` for its standalone Linux archives and publishes separate AMD64 and ARM64 checksums. The reference source lock records one compatible set of source revisions.
+The independent release workflow uses `sdk-vX.Y.Z` for the SDK and `studio-vX.Y.Z` for Studio. Earlier combined releases are in the [original release archive](https://github.com/Relayna/relayna/releases). Cell uses `cell-vX.Y.Z` for its standalone Linux archives and publishes separate AMD64 and ARM64 checksums. The reference source lock records one compatible set of source revisions.
 
 ## Reproduce a selection
 
-[Relayna Deploy](https://github.com/Relayna/relayna-deploy) maintains the shared installers and their source lock. The lock below pins Protocol's bundled compatibility fixture.
+[Relayna Deploy](https://github.com/Relayna/relayna-deploy) maintains the shared installers and their source lock. The local lock pins Protocol's bundled compatibility fixture.
 
-`deploy/sources.json` records full SHA-1 commit IDs. `python3 deploy/build.py --lock <file>` accepts a reviewed replacement lock with the same structure. The builder fetches those revisions and labels the resulting images with their provenance. Gateway and Studio use their upstream Dockerfiles. To redeploy the exact binaries later, retain image IDs for local builds or OCI manifest digests for registry artifacts. Source builds may use upstream base tags and package mirrors. Record an image digest to reproduce the resulting artifact byte for byte.
+`deploy/sources.json` records full SHA-1 commit IDs. `python3 deploy/build.py --lock <file>` accepts a reviewed replacement lock with the same structure. The builder fetches the revisions needed for the selected images and labels the resulting images with their provenance. Gateway and Studio use their upstream Dockerfiles. To redeploy the exact binaries later, retain image IDs for local builds or OCI manifest digests for registry artifacts. Source builds may use upstream base tags and package mirrors. Record an image digest to reproduce the resulting artifact byte for byte.
 
 Set `RELAYNA_GATEWAY_IMAGE`, `RELAYNA_SDK_IMAGE`, `RELAYNA_SPOOLTAIL_IMAGE`, `RELAYNA_STUDIO_BACKEND_IMAGE`, and `RELAYNA_STUDIO_IMAGE` in `deploy/.env` to preexisting local tags or `repository@sha256:…` refs for Compose. Pull digest references with your existing registry access before starting the stack. For Helm, set the matching entries under `images` in a values file.
 
-To retain one local build without a registry, archive its images and record the archive checksum. Verify that checksum before loading the archive on a machine with the same image architecture.
+From the Protocol root after a default build, archive the local images and record the checksum. Use an empty destination and keep the checksum separately.
 
 ```sh
 docker image save -o relayna-reference.tar \
   relayna-local/gateway:reference relayna-local/sdk:reference relayna-local/spooltail:reference \
   relayna-local/studio-backend:reference relayna-local/studio:reference
 shasum -a 256 relayna-reference.tar
+```
+
+On a machine with the same image architecture, run `shasum -a 256 relayna-reference.tar` in the archive directory and compare it with the recorded checksum. Stop on a mismatch or if the destination already uses these tags for different images. To restore the verified archive, run
+
+```sh
 docker image load -i relayna-reference.tar
 ```
 
