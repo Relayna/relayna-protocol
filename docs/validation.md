@@ -1,0 +1,104 @@
+# Validate the fixtures
+
+Run the checks against a local checkout before connecting a client to a service. The examples live inside the schemas and OpenAPI documents. The [test harness](https://github.com/Relayna/relayna-protocol/blob/main/tests/test_contracts.py) resolves references locally and checks both accepted and rejected cases.
+
+## Run the contract suite
+
+Use Git, a POSIX shell and Python 3.12 with `venv` and pip. Install packages once with access to your package index. The contract tests need no network services. Run all blocks from the repository root in the same shell.
+
+```sh
+work=$(mktemp -d)
+python3.12 -m venv "$work/venv"
+. "$work/venv/bin/activate"
+python -m pip install -r tests/requirements.txt
+```
+
+Record the checkout alongside the result.
+
+```sh
+git rev-parse --short=12 HEAD
+python --version
+python -m unittest discover -s tests -p 'test_contracts.py'
+```
+
+[![A terminal shows Git revision 73272a77fa9b, Python 3.12.16, six dots and OK from unittest.](assets/contract-validation.png)](assets/contract-validation.png)
+
+*Local run on [untagged main at 73272a77fa9b](https://github.com/Relayna/relayna-protocol/commit/73272a77fa9bd8e6130ec3c95fed62da2dc287f8). The terminal shows all six contract tests passing. Your revision and elapsed time may differ.*
+
+Expect exit code zero, `Ran 6 tests` and `OK` at that revision. Zero discovered tests gives no evidence of compatibility. A passing run covers the examples and validation rules. Use the [integration smoke test](quickstart.md) to check running components.
+
+## Check a candidate submission
+
+Use the same validator and format checker as the suite. The following probe validates an in-memory request, then deliberately passes a list where the SDK expects an object. No files or services are changed.
+
+```sh
+PYTHONPATH=tests python - <<'PY'
+from jsonschema import ValidationError
+from test_contracts import check
+
+ref = "#/components/schemas/TaskSubmission"
+request = {"task_id": "task-42", "payload": {"number": 21}}
+check(request, ref)
+print("Accepted shape:", request["task_id"])
+try:
+    check({**request, "payload": []}, ref)
+except ValidationError as error:
+    print(error.json_path, error.message)
+else:
+    raise SystemExit("Unexpectedly accepted an array payload")
+PY
+```
+
+Expect `Accepted shape: task-42` followed by `$.payload [] is not of type 'object'`. This checks shape only. A running SDK also checks the configured service and existing task identity.
+
+For a new submission use 1–256 ASCII characters matching `[A-Za-z0-9][A-Za-z0-9._~-]{0,255}`. Send a JSON object as `payload`. Optional `service`, `task_type` and `correlation_id` accept null. Omit `created_at` and `spec_version` to use defaults, or supply a time with a zone and the string `"1.0"`. Extra submission fields such as `attempt_id` fail validation.
+
+## Isolate a failure
+
+Run with verbose output. To focus on one test, use a substring of the failing method name.
+
+```sh
+python -m unittest discover -s tests -p 'test_contracts.py' -v
+python -m unittest discover -s tests -p 'test_contracts.py' -k sse -v
+```
+
+The second command should run one test. Read the first failing subtest's schema, path or stream and the instance path in the exception.
+
+| Symptom | Where to look |
+| --- | --- |
+| Zero tests, import error or unresolved reference | Check the working directory, activated interpreter, installed requirements and complete `contracts/v1.0/schemas/` tree. Keep both OpenAPI files in their original directory. |
+| Document or HTTP example failure | Check the referenced schema, response code, outer and nested task IDs, and that history `count` equals the page length. |
+| SSE failure | Check the final blank line, control frames without IDs, status IDs matching `data.event_id` and the [terminal event comparison](trace.md#recover-after-a-disconnect). |
+| Rejected work or status record | Compare the submission and work definitions. Check the reserved work ID, object result, and required cell and attempt IDs when Cell metadata is present. |
+| Usage or observation failure | Resolve usage from the Gateway document. Check the 100-observation limit, Cell's 64-event bound and the allowed inference decisions and reason codes. |
+
+If a clean checkout fails, stop before deploying or changing the schema to accept the sample. Report the commit, test name, schema path and a minimal synthetic input to the [owning component](index.md#choose-a-deployment-profile). Keep real payloads and credentials out of reports.
+
+## Run the repository checks
+
+For [CI](https://github.com/Relayna/relayna-protocol/blob/main/.github/workflows/contracts.yml) parity on formatting, lint and coverage, have Docker Compose v2 or compatible and Helm on your path. Without them the corresponding rendering checks can skip. These checks render manifests without starting a stack.
+
+```sh
+docker compose version
+helm version --short
+python -m pip install -r tests/requirements-ci.txt
+python -m ruff format --check deploy tests
+python -m ruff check deploy tests
+python -m coverage run --branch --source=deploy -m unittest discover -s tests -v
+python -m coverage xml
+python -m coverage report --fail-under=45
+```
+
+At the captured revision expect 21 passing tests with both tools available. The 45% coverage threshold applies to the Python deployment scripts. The workflow also runs Bandit, zizmor and pip-audit on pushes, pull requests and a weekly schedule.
+
+## Build and preview the site
+
+From the same root and virtual environment, run the strict build first. Use an available loopback port for preview.
+
+```sh
+python -m pip install -r requirements-docs.txt
+python -m mkdocs build --strict
+python -m mkdocs serve --dev-addr 127.0.0.1:22874
+```
+
+Expect `site/index.html` and a successful strict build. Material may print a separate lifecycle notice. Open `http://127.0.0.1:22874/`, search for `status-r9` and follow the trace. Press Ctrl+C to stop the server and run `deactivate` to leave the virtual environment.

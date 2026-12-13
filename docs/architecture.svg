@@ -1,50 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="736" height="540" viewBox="0 0 736 540" role="img" aria-labelledby="title description">
-  <title id="title">Relayna Protocol core architecture</title>
-  <desc id="description">Gateway (Rust), SDK (Python), Spooltail (Rust), Cell (Go), and Studio (Python and TypeScript) all use versioned contracts defined by Relayna Protocol in Protobuf, JSON Schema, and OpenAPI.</desc>
-
-  <rect x="0.5" y="0.5" width="735" height="539" rx="16" fill="#2b2b2b" stroke="#404040"/>
-
-  <g fill="none" stroke="#96a6bb" stroke-width="2">
-    <path d="M141 124V176H595V124 M368 124V195"/>
-    <path d="M368 323V354 M141 405V354H595V405"/>
-  </g>
-
-  <g text-anchor="middle" font-family="system-ui, sans-serif">
-    <g>
-      <rect x="27" y="25" width="228" height="99" rx="13" fill="#393129" stroke="#e88000" stroke-width="2"/>
-      <text x="141" y="66" fill="#ed850b" font-size="23" font-weight="700">Gateway</text>
-      <text x="141" y="97" fill="#f8f8fa" font-size="19" font-weight="500">Rust</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290" role="img" aria-labelledby="title desc">
+  <title id="title">A single Relayna task from publication to result</title>
+  <desc id="desc">The client posts task-42, the SDK publishes work with event ID task, and the worker reports processing and completed. Resume after status-r9 to receive status-h3 and the result 42.</desc>
+  <rect width="760" height="290" rx="16" fill="#101b2b"/>
+  <g font-family="system-ui, sans-serif" fill="#f1f5f9">
+    <text x="30" y="43" font-size="24" font-weight="700">task-42</text>
+    <text x="730" y="42" text-anchor="end" font-size="17" fill="#bdd2e8">Single-task profile · v1.0</text>
+    <path d="M30 62H730" stroke="#34465d"/>
+    <g font-size="16" font-weight="600" fill="#bdd2e8">
+      <text x="30" y="98">Client</text>
+      <text x="207" y="98">SDK service</text>
+      <text x="390" y="98">Worker</text>
+      <text x="576" y="98">Worker</text>
     </g>
-
-    <g>
-      <rect x="277" y="25" width="182" height="99" rx="13" fill="#2d333d" stroke="#60aaff" stroke-width="2"/>
-      <text x="368" y="66" fill="#60aaff" font-size="23" font-weight="700">SDK</text>
-      <text x="368" y="97" fill="#f8f8fa" font-size="19" font-weight="500">Python</text>
+    <path d="M40 123H716" stroke="#7696b8" stroke-width="2"/>
+    <path d="M709 117L718 123L709 129" stroke="#7696b8" stroke-width="2" fill="none"/>
+    <g fill="#101b2b" stroke="#8ecbff" stroke-width="4">
+      <circle cx="40" cy="123" r="7"/>
+      <circle cx="217" cy="123" r="7"/>
+      <circle cx="400" cy="123" r="7" stroke="#5eead4"/>
+      <circle cx="586" cy="123" r="7" stroke="#5eead4" fill="#5eead4"/>
     </g>
-
-    <g>
-      <rect x="481" y="25" width="228" height="99" rx="13" fill="#33343e" stroke="#858cff" stroke-width="2"/>
-      <text x="595" y="66" fill="#8b92ff" font-size="23" font-weight="700">Spooltail</text>
-      <text x="595" y="97" fill="#f8f8fa" font-size="19" font-weight="500">Rust</text>
+    <g font-size="20" font-weight="600">
+      <text x="30" y="163">POST /tasks</text>
+      <text x="207" y="163">Published</text>
+      <text x="390" y="163">processing</text>
+      <text x="576" y="163" fill="#5eead4">completed</text>
     </g>
-
-    <g>
-      <rect x="169.5" y="195" width="397" height="128" rx="19" fill="#313234" stroke="#96a6bb" stroke-width="3"/>
-      <text x="368" y="234" fill="#f8f8fa" font-size="26" font-weight="700">Relayna Protocol</text>
-      <text x="368" y="267" fill="#f8f8fa" font-size="19" font-weight="500">Protobuf · JSON Schema · OpenAPI</text>
-      <text x="368" y="296" fill="#f8f8fa" font-size="19" font-weight="500">Versioned shared contracts</text>
+    <g font-family="monospace" font-size="17" fill="#bdd2e8">
+      <text x="30" y="193">number: 21</text>
+      <text x="207" y="193">event_id: task</text>
+      <text x="390" y="193">status-r9</text>
+      <text x="576" y="193">status-h3</text>
     </g>
-
-    <g>
-      <rect x="27" y="405" width="228" height="99" rx="13" fill="#2c342d" stroke="#12aa4b" stroke-width="2"/>
-      <text x="141" y="446" fill="#16b853" font-size="23" font-weight="700">Cell</text>
-      <text x="141" y="477" fill="#f8f8fa" font-size="19" font-weight="500">Go</text>
-    </g>
-
-    <g>
-      <rect x="481" y="405" width="228" height="99" rx="13" fill="#34333e" stroke="#ad8dff" stroke-width="2"/>
-      <text x="595" y="446" fill="#ad8dff" font-size="23" font-weight="700">Studio</text>
-      <text x="595" y="477" fill="#f8f8fa" font-size="19" font-weight="500">Python / TS</text>
-    </g>
+    <rect x="24" y="218" width="712" height="50" rx="8" fill="#173448"/>
+    <text x="42" y="250" font-size="18" fill="#c4f8f1">Resume after <tspan font-family="monospace">status-r9</tspan> to read <tspan font-family="monospace">status-h3</tspan> and the result <tspan font-family="monospace">doubled: 42</tspan>.</text>
   </g>
 </svg>

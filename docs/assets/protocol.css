@@ -1,0 +1,22 @@
+/* Match the task timeline and keep links distinct on both backgrounds. */
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #00675e;
+  --md-primary-fg-color: #075b59;
+  --md-accent-fg-color: #005895;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-typeset-a-color: #5eead4;
+  --md-primary-fg-color: #101b2b;
+  --md-accent-fg-color: #8ecbff;
+}
+
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+  font-weight: 600;
+}
+
+.md-typeset p a {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}

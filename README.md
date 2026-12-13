@@ -1,40 +1,49 @@
-# relayna-protocol
+# Relayna Protocol
 
-Establish transport-independent contracts before implementing more integrations
+Relayna Protocol defines how a client submits one task, how a worker reports its outcome, and how readers resume a task's history. This repository contains the **v1.0 single-task profile**, its JSON Schemas and OpenAPI documents, and executable compatibility checks.
 
-## Core architecture
+[Documentation](docs/index.md) · [Trace one task](docs/trace.md) · [Validate fixtures](docs/validation.md) · [Wire specification](contracts/v1.0/README.md) · [Relayna ecosystem](https://github.com/Relayna/relayna)
 
-Relayna Protocol is the shared specification for the Relayna ecosystem.
+[![The example task-42 moves from submission to durable work, processing and completion. The client resumes after status-r9 to read status-h3.](docs/architecture.svg)](docs/architecture.svg)
 
-![Relayna Protocol defines versioned Protobuf, JSON Schema, and OpenAPI contracts shared by Gateway (Rust), SDK (Python), Spooltail (Rust), Cell (Go), and Studio (Python and TypeScript).](docs/architecture.svg)
+A `202` confirms publication. Read the terminal status for the result. [Follow the IDs in this example](docs/trace.md) across the SDK, Spooltail, Studio, optional Cell execution and Gateway usage.
 
-## Protocol v1.0
+## Check a checkout
 
-The single-task profile specifies how Gateway, the Python SDK, Spooltail, and Studio exchange tasks, status, and results, with optional Cell execution correlation. Start with the [protocol guide](contracts/v1.0/README.md) or the [SDK service OpenAPI document](contracts/v1.0/openapi.yaml).
-
-## Run Relayna locally
-
-[Relayna Deploy](https://github.com/Relayna/relayna-deploy) provides Compose, Helm, and deployment profiles. [Relayna Examples](https://github.com/Relayna/relayna-examples) shows how to submit a task, run a worker, and execute a workload in Cell. Use the [compatibility quickstart](docs/quickstart.md) to reproduce the deployment fixture bundled with this specification.
-
-Build the documentation portal locally with `uvx --from mkdocs==1.6.1 mkdocs build --strict`.
-
-## Verify the contracts
-
-Run the contract checks with Python 3.12 or newer. The dependencies are for verification in a development environment.
+From the repository root in a POSIX shell, use Git and Python 3.12 or newer with `venv` and pip. The commands use Python 3.12 as in CI. After dependency installation, the checks run offline without credentials or containers. Keep this shell open for the walkthrough.
 
 ```sh
+work=$(mktemp -d)
+python3.12 -m venv "$work/venv"
+. "$work/venv/bin/activate"
 python -m pip install -r tests/requirements.txt
-python -m unittest discover -s tests -v
+git rev-parse --short=12 HEAD
+python --version
+python -m unittest discover -s tests -p 'test_contracts.py'
 ```
 
-To run the formatting, linting, and coverage checks used by GitHub Actions, install the CI dependencies. Docker Compose and Helm enable the deployment rendering tests.
+[![Python 3.12.16 reports six passing contract tests and OK at revision 73272a77fa9b.](docs/assets/contract-validation.png)](docs/assets/contract-validation.png)
+
+*Local validation on untagged main at [73272a77fa9b](https://github.com/Relayna/relayna-protocol/commit/73272a77fa9bd8e6130ec3c95fed62da2dc287f8). Each dot is one passing test. The suite checks the checked-in examples independently of any running deployment.*
+
+## Choose a starting point
+
+| Goal | Start here |
+| --- | --- |
+| Implement submission, status, history or SSE | [SDK service OpenAPI](contracts/v1.0/openapi.yaml) and [trace a task](docs/trace.md) |
+| Read scoped usage or correlate a sandbox | [Gateway usage OpenAPI](contracts/v1.0/gateway.openapi.yaml) and [observation schemas](contracts/v1.0/schemas/observations.schema.json) |
+| Decide which features are safe to call | [Profiles and owners](docs/index.md) and [version compatibility](docs/components.md) |
+| Diagnose an example or a failing check | [Validation guide](docs/validation.md) and [test harness](tests/test_contracts.py) |
+| Run a service | [Relayna Deploy](https://github.com/Relayna/relayna-deploy) and [Relayna Examples](https://github.com/Relayna/relayna-examples) |
+| Reproduce this repository's pinned stack | [Compatibility quickstart](docs/quickstart.md) and [source lock](deploy/sources.json) |
+
+## Build the documentation
+
+From the root with the environment above active, install the docs tools and build the searchable Material site into `site/`.
 
 ```sh
-python -m pip install -r tests/requirements-ci.txt
-python -m ruff format --check deploy tests
-python -m ruff check deploy tests
-python -m coverage run --branch --source=deploy -m unittest discover -s tests -v
-python -m coverage report --fail-under=45
+python -m pip install -r requirements-docs.txt
+python -m mkdocs build --strict
 ```
 
-GitHub Actions publishes a coverage summary and a downloadable XML report for the Python deployment scripts. The security job scans the Python deployment code, GitHub Actions workflows, and direct and transitive Python CI dependencies. It runs on pushes, pull requests, and a weekly schedule.
+Expect a zero exit status and `site/index.html`. See [validation and troubleshooting](docs/validation.md) for the full CI checks and local preview.
