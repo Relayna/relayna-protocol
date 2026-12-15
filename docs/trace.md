@@ -76,6 +76,28 @@ The worker claims the task as `attempt-x8` and publishes `processing` with statu
 
 Treat IDs as opaque. Scope a cursor to the service and task, URL-encode it in a query, and never sort by ID or timestamp. Close the stream on `completed`, `failed` or `cancelled`. A client that already has the terminal event can stop reconnecting.
 
+## Follow an interactive task
+
+The `translation` examples in [SDK OpenAPI](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/openapi.yaml) follow a second task. Its registration is `translation`. Check `GET /services/translation/relayna/capabilities` for `relayna.interactions.v1` and the matching `interaction` descriptor. Submit `{"task_id":"translate-1","payload":{"text":"The bank is close.","language":"French"}}` under that registration.
+
+| Status event ID | Status | Revision | What happened |
+| --- | --- | --- | --- |
+| `status-w` | `waiting_for_input` | 0 | The worker asks “Which bank?” with question ID `q1`. |
+| `status-x` | `feedback` | 0 | `answer-1` named a stale question, `q0`. The worker rejected it despite the durable receipt at offset 7. |
+| `status-a` | `feedback` | 1 | `answer-2` named `q1`. The worker applied the answer received at offset 8. |
+| `status-f` | `finalizing` | 1 | The action list is empty. Keep reading. |
+| `status-c` | `completed` | 1 | The result is available in `result.translation`. |
+
+After `status-x`, send the corrected answer to `POST /services/translation/tasks/translate-1/interactions` or its Gateway alias `POST /v1/tasks/translation~translate-1/interactions`.
+
+```json
+{"interaction_id":"answer-2","action":"answer","question_id":"q1","expected_revision":0,"input":{"answer":"Financial institution"}}
+```
+
+If the response is lost, retry that identical request. Changing `answer-1` in place would conflict. If the stream disconnects after `status-x`, resume with `Last-Event-ID: status-x`. The SSE example replays the last three rows in order. The stream uses `event: status` even for feedback. Match `meta.interaction.interaction_id` to the receipt, and keep the event ID as the cursor.
+
+See the [interactive task contract](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/README.md#interactive-tasks) for approvals, pause, resume, cancellation, child tasks and sealing. Run the [fixture checks](validation.md#isolate-a-failure) with `-k InteractionTests` to check the wire examples offline.
+
 ## Correlate execution and usage
 
 - **Studio** reads the SDK timeline. Compare the task and event IDs before comparing results. A missing attempt ID is valid on some historical events.

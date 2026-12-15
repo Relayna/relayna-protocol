@@ -6,8 +6,9 @@ This profile covers a single task on a trusted same-machine deployment. Gateway 
 
 - [TaskEnvelope](schemas/task-envelope.schema.json) carries the task ID, object payload, creation time, optional routing and correlation labels, and `spec_version: "1.0"`.
 - [StatusEventEnvelope](schemas/status-event.schema.json) carries the task ID, event ID, status, event time, optional metadata and object result, and `spec_version: "1.0"`. The schema includes examples with and without execution details.
-- [SDK service OpenAPI](openapi.yaml) describes submission, cancellation, replay, and discovery. [HTTP schemas](schemas/sdk-http.schema.json) define response bodies and SSE frame data.
-- [Gateway task usage OpenAPI](gateway.openapi.yaml) describes the authorized task-scoped usage projection. [Observation schemas](schemas/observations.schema.json) cover SDK broker health and Cell inference summaries.
+- [SDK service OpenAPI](openapi.yaml) describes submission, interactions, cancellation, replay, and discovery. [HTTP schemas](schemas/sdk-http.schema.json) define response bodies and SSE frame data.
+- [Interaction schemas](schemas/interaction.schema.json) define the optional [interactive tasks](#interactive-tasks) profile, including form descriptions, action requests, receipts and metadata.
+- [Gateway OpenAPI](gateway.openapi.yaml) describes authorized discovery, interactions and task-scoped usage. [Observation schemas](schemas/observations.schema.json) cover SDK broker health and Cell inference summaries.
 
 Timestamps are RFC 3339 date-times with a time zone. Canonical producers omit unset optional fields. Readers tolerate additive fields in transport envelopes and status or history responses. v1.0 extensions must be optional and safe for older readers to ignore. A new required field, changed field meaning, or changed replay behavior requires a separately versioned contract. This profile leaves the existing RabbitMQ and Redis contracts, alias configuration, and query-based `GET /history` API in place. It uses the [SDK adapter from PR #146](https://github.com/sarattha/relayna/tree/b2962ad7febf63fc8d164cf2665d19a628dd47a6/src/relayna/spooltail) as the envelope baseline.
 
@@ -37,6 +38,54 @@ When a trusted Cell invocation returns a Cell identifier, the SDK can add `meta.
 
 The worker checks the persistent intent before starting a handler and while it runs. If cancellation wins, the worker stops execution and settles its lease atomically with `cancelled`. A racing completion may win even after the caller receives `202`. Read latest status or replay to determine the outcome. External side effects already applied by a handler can persist after cancellation. Enable the route only with a broker that supports atomic `cancelled` completion. Older clients can keep using submission and reads without adopting cancellation.
 
+## Interactive tasks
+
+### Discover and submit
+
+An enabled service returns both `relayna.interactions.v1` in `feature_flags` and a top-level `interaction` with `version: "1.0"` at `GET /relayna/capabilities`. Use the [capability schema](schemas/service-capability.schema.json) and the `translation` example in [SDK OpenAPI](openapi.yaml). If the flag or matching descriptor is absent, skip interactions. Ordinary tasks retain their existing payloads, progress names and replay rules.
+
+Use the registration as the service ID. Titles and descriptions are display text. Gateway authenticates and checks the caller's grant for that registration on discovery, submission, reads, interactions and cancellation. A task handle, advertised action or parent reference grants no access.
+
+Submit with the existing `POST /tasks`. Validate `payload` against `interaction.input_schema` and custom action `input` against the named entry in `interaction.actions`. Each input schema must be a valid, self-contained Draft 2020-12 JSON Schema with root `type: object`. Resolve any fragment references within that input schema alone. Reject unresolved or external references without fetching them. Form renderers can use `title`, `enum`, `default` and `required` with string, boolean and integer fields. A default is a hint. Validate the submitted values even when a client rendered the form.
+
+Create a child by submitting a **new task ID**. Optional `parent_task_id`, `parent_service` and `parent_revision` belong inside `payload` and may also appear in the child's `meta.interaction`. Validate these fields with `InteractiveTaskSubmission` for opted-in tasks. Each child has its own revisions, receipts, questions, cancellation and replay cursor. An action on the child cannot decide a question on its parent.
+
+### Send an interaction
+
+Use `POST /tasks/{task_id}/interactions` on the SDK. Through Gateway use `POST /services/{service}/tasks/{task_id}/interactions` or `POST /v1/tasks/{service}~{id}/interactions`. Both address the same registered task. Preserve the entire task ID, including any embedded `~`.
+
+```json
+{
+  "interaction_id": "answer-2",
+  "action": "answer",
+  "question_id": "q1",
+  "expected_revision": 0,
+  "input": {"answer": "Financial institution"}
+}
+```
+
+Use the [new task ID syntax](#submission-and-deduplication) for interaction and question IDs. Each request requires a stable `interaction_id`, a lowercase snake_case `action` and an object `input`. Optional `expected_revision` is a nonnegative integer precondition. Use the current task's `allowed_actions` when supplied. Availability can change before the worker handles a request.
+
+| Action | Input | Decision |
+| --- | --- | --- |
+| `answer` | `{"answer":"Financial institution"}` | Requires the current input question's `question_id`. Respect its choices when given. |
+| `approve` | `{"approved":false}` | Requires the current approval question's `question_id`. A negative decision can be applied successfully. |
+| `pause`, `resume` | `{}` | Pause work or continue a paused task. |
+| Advertised custom action | For example, `change_language` takes `{"language":"Spanish"}` | Validate against that action's input schema. |
+| `cancel` | No body | Use the existing [cancellation route](#cancellation) even when `cancel` appears in `allowed_actions`. |
+
+### Receipt, feedback and completion
+
+1. Validate the request. Invalid shapes, including a missing required `question_id`, return `422`. An unknown task returns `404`. On durable receipt return `202 {"task_id":"translate-1","interaction_id":"answer-2","status":"received","offset":8}`. Only the worker decides whether it takes effect.
+2. Scope deduplication to the registered task and interaction ID. An identical retry returns the original receipt and offset without reapplying the action, including after sealing while the receipt is retained. Compare the entire request using submission JSON equality. Reusing the ID with changed input, action, question or revision returns `409`. Use a fresh ID for a new decision.
+3. At application time check the task's current state, allowed action and any expected revision. For answers and approvals require a live, matching question on that task of the right kind. Reject missing, already resolved, expired or mismatched questions, invalid choices and stale revisions. A well-formed request can reach the worker after its question expires.
+4. Emit a `feedback` status with `meta.interaction` containing `interaction_id`, `action`, `disposition` (`applied` or `rejected`) and the resulting `revision`. Advance the revision for an applied change. Rejection leaves it unchanged. An optional `reason` should explain the decision safely. Keep private inputs, answers and credentials out of metadata, including prompts and reasons.
+5. Seal intake before completing. Account for interactions accepted before the seal so a racing request cannot silently disappear. Reject new IDs after the seal with `409`. Read the single terminal status for the outcome.
+
+Interactive producers use `InteractiveStatusEvent`, an extension of the existing status envelope. Only `revision` is required in `meta.interaction` outside feedback. A `question` has `id`, `prompt`, optional string `choices` and optional RFC 3339 `expires_at` with a time zone. Omitted `allowed_actions` supplies no action list. An empty list offers no actions.
+
+`running`, `waiting_for_input`, `waiting_for_approval`, `paused`, `revising`, `feedback` and `finalizing` are nonterminal. Only `completed`, `failed` and `cancelled` end replay. Read the same envelopes through latest status, history and SSE `status` frames. A later event can replace feedback in latest status, so follow [history and replay](#history-and-event-replay) by `event_id` to correlate a receipt. The [translation trace](../../docs/trace.md#follow-an-interactive-task) shows a rejected and an applied answer.
+
 ## Discovery and observations
 
 Read `GET /relayna/capabilities` to discover a service's SDK version, topology, route IDs, and feature flags. Gateway forwards discovery under the same authorized service registration prefix. `spooltail.task_history.v1` selects task-scoped broker replay. `spooltail.cancel.v1` advertises the cancellation route. `spooltail.broker.v1` advertises `GET /relayna/broker`, which returns nonnegative broker-wide counters and may include the configured broker version. Treat earlier profiles without these optional flags according to the capabilities they advertise.
@@ -55,4 +104,4 @@ Cursors are opaque and scoped to the service and task's status journal. Compare 
 
 ## Spooltail interoperability
 
-Spooltail owns its native [`spooltail.v1` Protobuf service](https://github.com/Relayna/relayna-spooltail/blob/272f9c694b3513df1e1a028066af2ad650b87a35/proto/spooltail/v1/spooltail.proto). Integrations use that service by reference and use the native SDK for journal reads, claims, settlement, and subscriptions. The native transport stores JSON objects in its event bytes and uses task and event IDs for addressing. Its completion and subscription operations recognize terminal status markers. Relayna payloads, results, attempt IDs, and Cell metadata are SDK-level content. Broker offsets and lease generations stay internal to the native adapter. A change to the native Protobuf contract is governed by Spooltail.
+Spooltail owns its native [`spooltail.v1` Protobuf service](https://github.com/Relayna/relayna-spooltail/blob/272f9c694b3513df1e1a028066af2ad650b87a35/proto/spooltail/v1/spooltail.proto). Integrations use that service by reference and use the native SDK for journal reads, claims, settlement, and subscriptions. The native transport stores JSON objects in its event bytes and uses task and event IDs for addressing. Its completion and subscription operations recognize terminal status markers. Relayna payloads, results, attempt IDs, and Cell metadata are SDK-level content. Work and status offsets and lease generations stay internal to the native adapter. The interaction receipt's `offset` identifies the durable append and has no role in status replay. A change to the native Protobuf contract is governed by Spooltail.
