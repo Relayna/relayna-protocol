@@ -321,6 +321,22 @@ class InteractionTests(unittest.TestCase):
             ],
         )
 
+    def test_receipt_offset_is_nonnegative_on_every_interaction_route(self):
+        receipt = self.receipts["answer"]["value"]
+        for document, uri, path in (
+            (OPENAPI, OPENAPI_URI, INTERACTION_PATH),
+            (GATEWAY_OPENAPI, GATEWAY_URI, "/services/{service}" + INTERACTION_PATH),
+            (GATEWAY_OPENAPI, GATEWAY_URI, "/v1/tasks/{service}~{id}/interactions"),
+        ):
+            with self.subTest(path=path):
+                response = document["paths"][path]["post"]["responses"]["202"]
+                if "$ref" in response:
+                    response = REGISTRY.resolver(uri).lookup(response["$ref"]).contents
+                ref = response["content"]["application/json"]["schema"]["$ref"]
+                check(receipt | {"offset": 0}, ref, uri)
+                with self.assertRaises(ValidationError):
+                    check(receipt | {"offset": -1}, ref, uri)
+
     def test_gateway_preserves_registration_grants_and_interaction_shapes(self):
         paths = GATEWAY_OPENAPI["paths"]
         resolve = REGISTRY.resolver(GATEWAY_URI).lookup

@@ -118,7 +118,7 @@
         "task_id": { "$ref": "task-envelope.schema.json#/$defs/newHttpTaskId" },
         "interaction_id": { "$ref": "task-envelope.schema.json#/$defs/newHttpTaskId" },
         "status": { "const": "received" },
-        "offset": { "type": "integer", "description": "Stable on retry. Status replay uses event_id." }
+        "offset": { "type": "integer", "minimum": 0, "description": "Stable on retry. Status replay uses event_id." }
       },
       "additionalProperties": false
     },
