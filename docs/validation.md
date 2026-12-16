@@ -73,7 +73,7 @@ The second command checks SSE frames against the status schemas and the resumed 
 | Rejected work or status record | Compare the submission and work definitions. Check the reserved work ID, object result, and required cell and attempt IDs when Cell metadata is present. |
 | Interaction failure | Check the flag and descriptor together, validate the named action's input schema and compare the task, question and interaction IDs. Check the revision before and after rejected feedback. |
 | Conversation failure | Check both capability pairs. [Follow the restore](trace.md#restore-a-published-translation) and compare the command precondition, content number and replay cursor separately. Use `-k ConversationTests` for these fixtures. |
-| Coordinator preview failure | Use `-k CoordinatorPreviewTests`. Check the session header, UUIDs, mutually exclusive turn types and parent selection. |
+| Coordinator preview failure | Use `-k CoordinatorPreviewTests`. Check the session header, UUIDs, mutually exclusive turn types, dependencies and node generations. |
 | Usage or observation failure | Resolve usage from the Gateway document. Check the 100-observation limit, Cell's 64-event bound and the allowed inference decisions and reason codes. |
 
 If a clean checkout fails, stop before deploying or changing the schema to accept the sample. Report the commit, test name, schema path and a minimal synthetic input to the [owning component](index.md#choose-a-deployment-profile). Keep real payloads and credentials out of reports.
@@ -90,6 +90,18 @@ The offline suite validates message shapes and the [translation trace](trace.md#
 | Submit well-formed answers with an expired or mismatched question or stale revision while intake is open. | For each received interaction, replay shows `rejected` feedback at the unchanged revision. The current question remains undecided. |
 | Reuse an interaction ID on a different authorized task. Try a registration without a grant. | The second task has its own decision. The unauthorized request is denied on both Gateway paths. |
 | Race an interaction with completion and resume SSE from the saved cursor. | A received action has feedback before the terminal event. If the seal wins, a new action conflicts. The SSE status sequence matches retained history after that cursor. |
+
+## Check streaming and workflow behavior
+
+Use synthetic inputs on a deployment advertising the relevant features. The offline checks compare wire examples. Runtime checks also need the worker, Gateway and coordinator.
+
+| Probe | Expected evidence |
+| --- | --- |
+| Edit during a partial and cancel during its replacement. | Compare with the `superseded` SDK stream. The old provider stream closes, old chunks stop after applied feedback and no incomplete version has usage. If cancellation wins, replay ends at one `cancelled`. |
+| Restore, Finish and replay the [translation](trace.md#restore-a-published-translation). | The repeated content revision has identical measurements in history, SSE and latest status. Both authorized Gateway aliases show one row per measured version. Missing usage contributes no row. |
+| Connect twice to the [coordinator](https://github.com/Relayna/relayna-protocol/blob/main/contracts/preview/README.md) and try a different session. | Reconnect returns the latest full detail. A different session cannot read it. Idle expiry still occurs with an open stream. Explicit resume refreshes tasks without duplicate submissions. |
+| Run parallel searches and rerun one while the join waits for Finish. | Only the edited branch and join advance generations. The old join stays in history and cannot release downstream work. The replacement needs its own Finish. |
+| Cancel a graph during execution. Try a cycle or external-effect registration in a new graph. | Active tasks receive cancellation, no pending nodes start and invalid graphs launch no tasks. |
 
 ## Run the repository checks
 

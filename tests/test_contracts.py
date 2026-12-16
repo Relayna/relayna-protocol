@@ -1,5 +1,6 @@
 import json
 import unittest
+from graphlib import TopologicalSorter
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -33,6 +34,8 @@ REGISTRY = (
 
 
 def check(instance, ref, base_uri=OPENAPI_URI):
+    # Python accepts non-finite floats that cannot appear in a JSON document.
+    json.dumps(instance, allow_nan=False)
     validator = Draft202012Validator(
         {"$ref": urljoin(base_uri, ref)},
         registry=REGISTRY,
@@ -137,6 +140,16 @@ class ContractTests(unittest.TestCase):
         history = sdk_examples("/history/{task_id}")["conversation"]["value"]["events"]
         self.assertEqual(history[-3]["event_id"], "draft-h")
         self.assertEqual(streams["conversation"], [("ready", {}), *(("status", event) for event in history[-2:])])
+        cancelled = [event for kind, event in streams["superseded"] if kind == "status"]
+        self.assertEqual([event["status"] for event in cancelled], ["running", "feedback", "revising", "cancelled"])
+        self.assertEqual([event["meta"]["interaction"]["revision"] for event in cancelled], [0, 1, 1, 1])
+        for event in cancelled:
+            check(event, "#/components/schemas/InteractiveStatusEvent")
+            self.assertEqual(event["task_id"], "translate-5")
+            self.assertNotIn("revision_usage", event["meta"])
+        for part in (cancelled[0], cancelled[2]):
+            self.assertEqual(part["meta"]["conversation"], {"partial": True, "sequence": 0})
+        self.assertNotIn("result", cancelled[-1])
         check({"earliest_event_id": None}, "#/components/schemas/Gap")
         check({"error": "Status subscription unavailable"}, "#/components/schemas/StreamError")
 
@@ -617,6 +630,98 @@ class ConversationTests(SchemaTests):
         self.assertEqual(terminal["result"], branch["result"])
         self.assertEqual(terminal["status"], "completed")
 
+    def test_usage_requires_a_public_snapshot_and_known_measurements(self):
+        ref = "#/components/schemas/StatusEvent"
+        first, reply, _, partial, _, draft = self.history[:6]
+        usage = draft["meta"]["revision_usage"]
+        self.assertNotIn("revision_usage", first["meta"])
+        for status in ("running", "revising", "completed"):
+            check(draft | {"status": status}, ref)
+        self.assert_invalid(
+            ref,
+            [
+                *(event | {"meta": event["meta"] | {"revision_usage": usage}} for event in (reply, partial)),
+                draft | {"meta": without(draft["meta"], "conversation")},
+                draft | {"meta": {"conversation": {"content_revision": 2, "revision_usage": usage}}},
+                without(draft, "result"),
+                *(
+                    draft | {"status": status}
+                    for status in (
+                        "paused",
+                        "feedback",
+                        "waiting_for_input",
+                        "waiting_for_approval",
+                        "finalizing",
+                        "cancelled",
+                        "failed",
+                    )
+                ),
+                *(
+                    draft | {"meta": draft["meta"] | {"revision_usage": value}}
+                    for value in (
+                        None,
+                        {},
+                        without(usage, "latency_ms"),
+                        usage | {"prompt": "private"},
+                        usage | {"model": 4},
+                    )
+                ),
+            ],
+        )
+        measurement = "#/components/schemas/RevisionUsage"
+        check({"latency_ms": 0}, measurement)
+        for field in ("latency_ms", "input_tokens", "output_tokens", "reused_segments", "estimated_cost_usd"):
+            invalid = [-1, True, None, "2"]
+            if field != "estimated_cost_usd":
+                invalid.append(0.5)
+            self.assert_invalid(measurement, [usage | {field: value} for value in invalid])
+        for value in (float("nan"), float("inf"), -float("inf")):
+            with self.assertRaises(ValueError):
+                check(usage | {"estimated_cost_usd": value}, measurement)
+
+    def test_gateway_revision_usage_matches_distinct_measured_snapshots(self):
+        rows = {}
+        for event in self.history:
+            meta = event["meta"]
+            if "revision_usage" in meta:
+                revision = meta["conversation"]["content_revision"]
+                row = {"content_revision": revision, **meta["revision_usage"]}
+                self.assertEqual(rows.setdefault(revision, row), row)
+        self.assertEqual(list(rows), [2, 3])
+        self.assertEqual(self.history[-3]["meta"]["revision_usage"], self.history[-1]["meta"]["revision_usage"])
+        for prefix in ("/services/{service}/tasks/{task_id}", "/v1/tasks/{task_id}"):
+            operation = GATEWAY_OPENAPI["paths"][prefix + "/revisions/usage"]["get"]
+            self.assertNotIn("security", operation)
+            self.assertNotIn("requestBody", operation)
+            responses = operation["responses"]
+            self.assertTrue({"401", "403", "404", "413", "429", "502", "504"} <= responses.keys())
+            response = REGISTRY.resolver(GATEWAY_URI).lookup(responses["200"]["$ref"]).contents
+            media = response["content"]["application/json"]
+            ref, example = media["schema"]["$ref"], media["example"]
+            check(example, ref, GATEWAY_URI)
+            self.assertEqual(example["revisions"], list(rows.values()))
+            check(example | {"revisions": []}, ref, GATEWAY_URI)
+            check(example | {"history_truncated": True, "revisions": [rows[3]]}, ref, GATEWAY_URI)
+            self.assert_invalid(
+                ref,
+                [
+                    without(example, "history_truncated"),
+                    example | {"revisions": [rows[2], rows[2]]},
+                    *(
+                        example | {"revisions": [row]}
+                        for row in (
+                            without(rows[2], "content_revision"),
+                            rows[2] | {"content_revision": 0},
+                            without(rows[2], "latency_ms"),
+                            rows[2] | {"text": "private"},
+                            rows[2] | {"model": "invalid model"},
+                            rows[2] | {"model": "x" * 129},
+                        )
+                    ),
+                ],
+                GATEWAY_URI,
+            )
+
     def test_source_results_support_text_only_and_structured_readers(self):
         result = sdk_examples("/history/{task_id}")["sources"]["value"]["events"][0]["result"]
         ref = "#/components/schemas/SourceResult"
@@ -637,7 +742,36 @@ class ConversationTests(SchemaTests):
         )
 
 
+def check_workflow(nodes, catalog):
+    """Check graph and registration constraints beyond the request schema."""
+    check({"nodes": nodes}, "#/components/schemas/WorkflowRequest", PREVIEW_URI)
+    edges = {node["id"]: node.get("depends_on", []) for node in nodes}
+    if len(edges) != len(nodes) or any(parent not in edges for parents in edges.values() for parent in parents):
+        raise ValueError("Duplicate node or unknown dependency")
+    TopologicalSorter(edges).prepare()
+    for node in nodes:
+        service = catalog.get(node["service"], {})
+        descriptor = service.get("conversation", {})
+        if descriptor.get("side_effects") != "read_only" or descriptor.get("strategy") == "clarify":
+            raise ValueError("Ineligible registration")
+        schema = service["interaction"]["input_schema"]
+        payload = node["payload"]
+        if edges[node["id"]]:
+            if schema["properties"].get("text", {}).get("type") != "string":
+                raise ValueError("Cannot accept parent text")
+            payload = payload | {"text": "Solar results\n\nWind results"}
+        Draft202012Validator(schema).validate(payload)
+
+
 class CoordinatorPreviewTests(SchemaTests):
+    def setUp(self):
+        paths = PREVIEW["paths"]
+        self.catalog = paths["/api/services"]["get"]["responses"]["200"]["content"]["application/json"]["example"]
+        request = paths["/api/conversations/{id}/messages"]["post"]["requestBody"]
+        self.turns = {
+            name: example["value"] for name, example in request["content"]["application/json"]["examples"].items()
+        }
+
     def test_preview_is_session_scoped_and_reuses_the_sdk_stream(self):
         self.assertEqual(PREVIEW["security"], [{"DemoSession": []}])
         self.assertEqual(
@@ -656,9 +790,7 @@ class CoordinatorPreviewTests(SchemaTests):
         self.assertEqual(response, OPENAPI["paths"]["/events/{task_id}"]["get"]["responses"]["200"])
 
     def test_exclusive_turn_shapes_and_parent_selection(self):
-        request = PREVIEW["paths"]["/api/conversations/{id}/messages"]["post"]["requestBody"]
-        examples = request["content"]["application/json"]["examples"]
-        text, decision, task = [examples[name]["value"] for name in ("text", "decision", "structured")]
+        text, decision, task = [self.turns[name] for name in ("text", "decision", "structured")]
         turn = "#/components/schemas/Turn"
         start = "#/components/schemas/TaskStart"
         check(decision | {"decision": "stop"}, turn, PREVIEW_URI)
@@ -699,6 +831,133 @@ class CoordinatorPreviewTests(SchemaTests):
             [
                 {"task_id": "child", "payload": {}, "content_revision": 1},
             ],
+        )
+
+    def test_workflow_turns_and_graph_boundaries(self):
+        turn = "#/components/schemas/Turn"
+        workflow, rerun = self.turns["workflow"], self.turns["rerun"]
+        for name in ("workflow", "rerun", "cancel", "resume"):
+            request = self.turns[name]
+            self.assert_invalid(turn, [without(request, "turn_id"), request | {"text": "also"}], PREVIEW_URI)
+        self.assert_invalid(
+            turn,
+            [
+                workflow | rerun,
+                workflow | self.turns["structured"],
+                rerun | self.turns["cancel"],
+                *(
+                    rerun | {"rerun": value}
+                    for value in (
+                        {"node_id": "solar"},
+                        {"payload": {}},
+                        {"node_id": "2", "payload": {}},
+                        rerun["rerun"] | {"service": "search"},
+                        rerun["rerun"] | {"payload": {"parent_task_id": "other"}},
+                    )
+                ),
+            ],
+            PREVIEW_URI,
+        )
+        self.assertTrue(self.catalog["workflows_enabled"])
+        check(without(self.catalog, "workflows_enabled"), "#/components/schemas/Catalog", PREVIEW_URI)
+        catalog = {item["id"]: item for item in self.catalog["services"]}
+        nodes = workflow["workflow"]["nodes"]
+        solar, wind, summary = nodes
+        check_workflow(nodes, catalog)
+        check_workflow([summary, wind, solar], catalog)
+        roots = [solar | {"id": f"n{i}"} for i in range(13)]
+        check_workflow(roots[:12], catalog)
+        self.assert_invalid(
+            "#/components/schemas/WorkflowRequest",
+            [
+                {"nodes": items}
+                for items in (
+                    [],
+                    roots,
+                    [solar, solar],
+                    [without(solar, "payload")],
+                    [solar | {"status": "running"}],
+                    [solar | {"payload": []}],
+                    [solar | {"payload": {"parent_revision": 1}}],
+                    [solar, summary | {"depends_on": ["solar", "solar"]}],
+                    [solar, wind, summary | {"payload": {"text": "override"}}],
+                    *([solar | {"id": value}] for value in ("", "1x", "x/y", "x\n", "x" * 49)),
+                )
+            ],
+            PREVIEW_URI,
+        )
+        for invalid in (
+            [solar, wind | {"id": "solar"}],
+            [solar, summary],
+            [summary | {"depends_on": ["summary"]}],
+            [solar | {"depends_on": ["summary"]}, wind, summary],
+            [solar | {"service": "unknown"}],
+            [solar, wind | {"depends_on": ["solar"]}],
+        ):
+            with self.subTest(nodes=invalid), self.assertRaises(ValueError):
+                check_workflow(invalid, catalog)
+        with self.assertRaises(ValidationError):
+            check_workflow([solar, wind, summary | {"payload": {"bullets": 0}}], catalog)
+        search = catalog["search"]
+        for override in ({"side_effects": "external"}, {"strategy": "clarify"}):
+            with self.assertRaises(ValueError):
+                check_workflow(
+                    nodes, catalog | {"search": search | {"conversation": search["conversation"] | override}}
+                )
+
+    def test_conversation_sse_replaces_detail_and_preserves_unaffected_work(self):
+        stream = PREVIEW["paths"]["/api/conversations/{id}/events"]["get"]
+        self.assertNotIn("parameters", stream)
+        media = stream["responses"]["200"]["content"]["text/event-stream"]
+        ref = media["x-relayna-sse-events"]["message"]["dataSchema"]["$ref"]
+        self.assertEqual(ref, "#/components/schemas/Conversation")
+        self.assertTrue(media["example"].endswith("\n\n"))
+        details = []
+        for frame in media["example"].strip().split("\n\n"):
+            self.assertTrue(frame.startswith("data: "))
+            detail = json.loads(frame.removeprefix("data: "))
+            check(detail, ref, PREVIEW_URI)
+            details.append(detail)
+        before, after = details
+        self.assertEqual(before["conversation_id"], after["conversation_id"])
+        self.assertEqual(before["messages"], after["messages"][: len(before["messages"])])
+        solar, wind, summary = before["workflow"]["nodes"]
+        for request, node in zip(self.turns["workflow"]["workflow"]["nodes"], (solar, wind, summary), strict=True):
+            self.assertEqual(
+                {"depends_on": [], **request}, {key: node[key] for key in ("id", "service", "payload", "depends_on")}
+            )
+            self.assertEqual(node["generation"], 1)
+        replacement, unchanged, pending = after["workflow"]["nodes"]
+        rerun = self.turns["rerun"]["rerun"]
+        self.assertEqual(solar["id"], rerun["node_id"])
+        self.assertEqual(replacement["payload"], rerun["payload"])
+        self.assertNotEqual(replacement["task_id"], solar["task_id"])
+        self.assertEqual(replacement["generation"], solar["generation"] + 1)
+        self.assertEqual(unchanged, wind)
+        self.assertEqual(
+            pending, without(summary, "task_id") | {"generation": summary["generation"] + 1, "status": "pending"}
+        )
+        self.assertIn(summary["task_id"], [message.get("task_id") for message in after["messages"]])
+        check(before | {"expired": True}, ref, PREVIEW_URI)
+        self.assert_invalid(
+            ref,
+            [
+                before | {"expired": 1},
+                before | {"workflow": {"status": "pending", "nodes": [solar]}},
+                *(
+                    before | {"workflow": {"status": "running", "nodes": [invalid]}}
+                    for invalid in (
+                        without(solar, "generation"),
+                        solar | {"generation": 0},
+                        solar | {"task_id": None},
+                        without(solar, "task_id"),
+                        solar | {"status": "pending"},
+                        solar | {"status": "done"},
+                        without(solar, "depends_on"),
+                    )
+                ),
+            ],
+            PREVIEW_URI,
         )
 
     def test_conversation_creation_and_linked_timeline(self):

@@ -79,6 +79,69 @@ paths:
           $ref: '#/components/responses/InteractionConflict'
         '422':
           $ref: '#/components/responses/InvalidInteraction'
+  /services/{service}/tasks/{task_id}/revisions/usage:
+    parameters:
+      - $ref: '#/components/parameters/Service'
+      - name: task_id
+        in: path
+        required: true
+        description: Task ID at this registration.
+        schema: {type: string, minLength: 1}
+    get:
+      operationId: getRegisteredRevisionUsage
+      summary: Read service-reported snapshot usage for a registered task
+      description: |
+        Requires the registration grant and enabled task and conversation features.
+        Gateway reads retained SDK history without client pagination or a request body.
+        This read does not add charges to the Gateway usage ledger.
+      responses:
+        '200':
+          $ref: '#/components/responses/RevisionUsage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown task or registration, or feature disabled.
+        '413':
+          description: History page or response too large.
+        '429':
+          description: Rate limit exceeded.
+        '502':
+          description: Invalid upstream history, mismatched task or upstream failure.
+        '504':
+          description: Upstream timeout.
+  /v1/tasks/{task_id}/revisions/usage:
+    parameters:
+      - name: task_id
+        in: path
+        required: true
+        description: Qualified service~id handle. Preserve any further tildes.
+        schema: {type: string, minLength: 1, pattern: '^[^~]+~.+'}
+    get:
+      operationId: getRevisionUsageByHandle
+      summary: Read service-reported snapshot usage by task handle
+      description: |
+        Requires the registration grant and enabled task and conversation features.
+        Gateway reads retained SDK history without client pagination or a request body.
+        This read does not add charges to the Gateway usage ledger.
+      responses:
+        '200':
+          $ref: '#/components/responses/RevisionUsage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Unknown task or registration, or feature disabled.
+        '413':
+          description: History page or response too large.
+        '429':
+          description: Rate limit exceeded.
+        '502':
+          description: Invalid upstream history, mismatched task or upstream failure.
+        '504':
+          description: Upstream timeout.
   /services/{registration}/tasks/{task_id}/usage:
     parameters:
       - name: registration
@@ -150,6 +213,21 @@ components:
             expected_revision: 0
             input: {answer: Financial institution}
   responses:
+    RevisionUsage:
+      description: |
+        One entry per measured content revision in ascending order. Omit snapshots
+        without usage and unsafe model names. Empty history returns an empty array
+        and history_truncated false. This projection is independent of request totals.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TaskRevisionUsage'
+          example:
+            task_id: translate~translate-3
+            history_truncated: false
+            revisions:
+              - {content_revision: 2, latency_ms: 812, input_tokens: 30, output_tokens: 5, estimated_cost_usd: 0.00002, model: example-model, reused_segments: 0}
+              - {content_revision: 3, latency_ms: 2, reused_segments: 1}
     InteractionReceived:
       description: Durable receipt. An identical retry returns the original receipt. Follow status for worker feedback.
       content:
@@ -167,6 +245,27 @@ components:
       description: Interaction ID reused with different content or new interaction after sealing.
     InvalidInteraction:
       description: Invalid interaction request, action or input.
+  schemas:
+    TaskRevisionUsage:
+      type: object
+      required: [task_id, history_truncated, revisions]
+      additionalProperties: false
+      properties:
+        task_id: {type: string, minLength: 1, description: The path ID as supplied.}
+        history_truncated:
+          type: boolean
+          description: A scan limit, cursor gap, stalled cursor or missing content revision prevented a complete read.
+        revisions:
+          type: array
+          maxItems: 1024
+          uniqueItems: true
+          items:
+            $ref: 'schemas/conversation.schema.json#/$defs/usageFields'
+            required: [content_revision]
+            properties:
+              content_revision: {$ref: 'schemas/conversation.schema.json#/$defs/contentRevision'}
+              model: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$'}
+            unevaluatedProperties: false
   securitySchemes:
     RelaynaKey:
       type: http

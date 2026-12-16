@@ -18,6 +18,7 @@
       "properties": {
         "interaction": { "$ref": "interaction.schema.json#/$defs/state" },
         "conversation": { "$ref": "conversation.schema.json#/$defs/metadata" },
+        "revision_usage": { "$ref": "conversation.schema.json#/$defs/revisionUsage" },
         "cell": {
           "type": "object",
           "required": ["cell_id"],
@@ -42,6 +43,21 @@
         "properties": { "meta": { "required": ["conversation"] } }
       },
       "then": { "$ref": "conversation.schema.json#/$defs/eventFields" }
+    },
+    {
+      "if": {
+        "required": ["meta"],
+        "properties": { "meta": { "required": ["revision_usage"] } }
+      },
+      "then": {
+        "properties": {
+          "status": { "enum": ["running", "revising", "completed"] },
+          "meta": {
+            "required": ["conversation"],
+            "properties": { "conversation": { "required": ["content_revision"] } }
+          }
+        }
+      }
     },
     {
       "if": {
