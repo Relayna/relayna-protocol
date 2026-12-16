@@ -1,0 +1,298 @@
+openapi: 3.1.1
+info:
+  title: Relayna Deploy conversation coordinator preview
+  version: conversation-v1-preview
+  description: |
+    Optional same-origin browser API for a trusted local demo. These routes
+    belong to Deploy and may evolve independently of the SDK and Gateway.
+    Persist the random UUID session across reloads. It grants access to that
+    owner's records. Reject cross-session reads, turns and parent references.
+    Continue to use the existing task history, interaction and cancel routes.
+security:
+  - DemoSession: []
+paths:
+  /api/services:
+    get:
+      operationId: listServices
+      responses:
+        '200':
+          description: Reachable interactive registrations with optional conversation support.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Catalog'}
+              example:
+                planner_enabled: false
+                services:
+                  - id: search
+                    interaction:
+                      version: '1.0'
+                      title: Search
+                      description: Retrieve public sources.
+                      input_schema:
+                        type: object
+                        required: [query]
+                        additionalProperties: false
+                        properties:
+                          query: {type: string}
+                          language: {type: string}
+                          limit: {type: integer, minimum: 1, maximum: 10}
+                          published_after: {type: string, description: ISO calendar date}
+                      actions: []
+                    conversation:
+                      version: '1.0'
+                      natural_language: false
+                      strategy: reexecute
+                      streaming: false
+                      revisions: false
+                      side_effects: read_only
+                      output: sources
+  /api/conversations:
+    get:
+      operationId: listConversations
+      responses:
+        '200':
+          description: This owner's conversations, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationList'}
+              example:
+                conversations:
+                  - {conversation_id: 2c303748-fce8-4475-987c-77073edb8516, title: Solar energy}
+    post:
+      operationId: createConversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateConversation'}
+            example: {conversation_id: 2c303748-fce8-4475-987c-77073edb8516, title: Solar energy}
+      responses:
+        '200':
+          description: Created or already present for this owner. Retry with the same conversation ID.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationSummary'}
+              example: {conversation_id: 2c303748-fce8-4475-987c-77073edb8516, title: Solar energy}
+  /api/conversations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      operationId: getConversation
+      description: Poll about once per second while busy or a task is active. Reads never advance the plan.
+      responses:
+        '200':
+          description: Ordered durable timeline and current controls.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Conversation'}
+              example:
+                conversation_id: 2c303748-fce8-4475-987c-77073edb8516
+                title: Solar energy
+                messages:
+                  - {role: user, text: Search for solar energy and let me review the sources.}
+                  - {role: assistant, text: Search results, task_id: search-1, service: search}
+                  - {role: assistant, text: Review the sources before continuing.}
+                active_task_id: null
+                review_required: true
+                busy: false
+  /api/conversations/{id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      operationId: submitTurn
+      description: |
+        Send one text, explicit review decision or structured task. Retry
+        an identical turn safely. Only offer continue and stop at review.
+        The server persists and runs subsequent steps. Approval and finish
+        require explicit task controls even after continue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Turn'}
+            examples:
+              text:
+                value: {turn_id: 8f93bfef-4e24-47ee-83e2-42c85843792f, text: Search for solar energy and let me review the sources.}
+              decision:
+                value: {turn_id: aa24f9c9-4882-45ff-a121-010a8087499c, decision: continue}
+              structured:
+                value:
+                  turn_id: b9a60af9-231b-4589-bf5e-10ddff550ebe
+                  service: summarize
+                  payload: {bullets: 3}
+                  parent_task_id: translate-3
+                  content_revision: 1
+      responses:
+        '200':
+          description: Current conversation detail. Check linked tasks for outcomes.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Conversation'}
+              example:
+                conversation_id: 2c303748-fce8-4475-987c-77073edb8516
+                title: Solar energy
+                messages:
+                  - {role: user, text: Search for solar energy and let me review the sources.}
+                  - {role: assistant, text: Searching, task_id: search-1, service: search}
+                active_task_id: search-1
+                review_required: false
+                busy: true
+        '409':
+          description: Turn ID reused with a changed body or decision incompatible with current state.
+  /api/tasks:
+    post:
+      operationId: startTask
+      description: |
+        Existing manual submission. Optionally select a published snapshot
+        of an owned parent. Resolve it before submitting the child to the SDK.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TaskStart'}
+            example:
+              turn_id: 9864df20-e9f7-4e39-a1dd-91f2f2683295
+              service: translate
+              payload: {language: Thai}
+              parent_task_id: translate-3
+              content_revision: 2
+      responses:
+        '202':
+          description: Task accepted. Read history for completion.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskLink'}
+              example: {task_id: translate-4, service: translate}
+  /api/tasks/{id}/events:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, minLength: 1}
+    get:
+      operationId: streamTask
+      description: |
+        Check session ownership and forward Last-Event-ID unchanged. Each status
+        frame carries a full SDK status envelope. Fall back to task history
+        using the last processed event ID as the exclusive after cursor.
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          schema: {$ref: '../v1.0/schemas/status-event.schema.json#/$defs/eventId'}
+      responses:
+        '200':
+          $ref: '../v1.0/openapi.yaml#/paths/~1events~1{task_id}/get/responses/200'
+components:
+  securitySchemes:
+    DemoSession:
+      type: apiKey
+      in: header
+      name: X-Demo-Session
+  parameters:
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  schemas:
+    Catalog:
+      type: object
+      required: [services, planner_enabled]
+      properties:
+        planner_enabled: {type: boolean}
+        services:
+          type: array
+          items:
+            type: object
+            required: [id, interaction]
+            properties:
+              id: {type: string, minLength: 1}
+              interaction: {$ref: '../v1.0/schemas/interaction.schema.json#/$defs/capability'}
+              conversation: {$ref: '../v1.0/schemas/conversation.schema.json#/$defs/capability'}
+            if: {required: [conversation]}
+            then: {$ref: '../v1.0/schemas/conversation.schema.json#/$defs/descriptors'}
+    CreateConversation:
+      type: object
+      required: [conversation_id]
+      properties:
+        conversation_id: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 160, default: New conversation}
+      additionalProperties: false
+    ConversationList:
+      type: object
+      required: [conversations]
+      properties:
+        conversations:
+          type: array
+          items: {$ref: '#/components/schemas/ConversationSummary'}
+    ConversationSummary:
+      type: object
+      required: [conversation_id, title]
+      properties:
+        conversation_id: {type: string, format: uuid}
+        title: {type: string}
+    Conversation:
+      allOf:
+        - $ref: '#/components/schemas/ConversationSummary'
+        - type: object
+          required: [messages, active_task_id, review_required, busy]
+          properties:
+            messages:
+              type: array
+              description: In timeline order. One linked assistant entry for each started task.
+              items:
+                type: object
+                required: [role, text]
+                properties:
+                  role: {enum: [user, assistant]}
+                  text: {type: string}
+                if:
+                  anyOf: [{required: [task_id]}, {required: [service]}]
+                then:
+                  $ref: '#/components/schemas/TaskLink'
+                  properties: {role: {const: assistant}}
+            active_task_id: {type: [string, 'null']}
+            review_required: {type: boolean}
+            busy:
+              type: boolean
+              description: The orchestrator has work in progress. Waiting for a user action alone is idle.
+    TaskLink:
+      type: object
+      required: [task_id, service]
+      properties:
+        task_id: {type: string, minLength: 1}
+        service: {type: string, minLength: 1}
+    TaskStart:
+      type: object
+      required: [turn_id]
+      properties:
+        turn_id: {type: string, format: uuid}
+        service: {type: string, minLength: 1}
+        payload:
+          type: object
+          properties: {parent_task_id: false, parent_service: false, parent_revision: false}
+        prompt: {type: string, minLength: 1, maxLength: 20000}
+        parent_task_id: {type: string, minLength: 1}
+        content_revision: {$ref: '../v1.0/schemas/conversation.schema.json#/$defs/contentRevision'}
+      dependentRequired:
+        content_revision: [parent_task_id]
+        service: [payload]
+        payload: [service]
+      oneOf:
+        - required: [service, payload]
+        - required: [prompt]
+      additionalProperties: false
+    Turn:
+      oneOf:
+        - type: object
+          required: [turn_id]
+          properties:
+            turn_id: {type: string, format: uuid}
+            text: {type: string, minLength: 1, maxLength: 20000, pattern: '\S'}
+            decision: {enum: [continue, stop]}
+          oneOf:
+            - required: [text]
+            - required: [decision]
+          additionalProperties: false
+        - $ref: '#/components/schemas/TaskStart'
+          required: [service, payload]

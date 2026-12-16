@@ -14,7 +14,9 @@ paths:
       summary: Discover the SDK service profile
       description: |
         Use interactions only with relayna.interactions.v1 and the matching
-        top-level interaction descriptor. Obtain the service ID from registration.
+        top-level interaction descriptor. Conversational services also pair
+        relayna.conversation.v1 with conversation version "1.0".
+        Obtain the service ID from registration.
       responses:
         '200':
           description: SDK capability document with additive feature flags.
@@ -67,6 +69,57 @@ paths:
                             properties:
                               language: {type: string}
                             required: [language]
+                translate:
+                  value:
+                    relayna_version: '1.0.0'
+                    topology_kind: spooltail
+                    alias_config_summary: {aliasing_enabled: false, payload_aliases: {}, http_aliases: {}}
+                    supported_routes: [status.latest, status.history, status.events]
+                    feature_flags: [spooltail.task_history.v1, spooltail.cancel.v1, relayna.interactions.v1, relayna.conversation.v1]
+                    service_metadata:
+                      service_title: Translate
+                      capability_path: /relayna/capabilities
+                      discovery_source: live
+                      compatibility: capabilities_v1
+                    conversation:
+                      version: '1.0'
+                      natural_language: true
+                      strategy: incremental
+                      streaming: true
+                      revisions: true
+                      side_effects: read_only
+                      output: text
+                    interaction:
+                      version: '1.0'
+                      title: Translate
+                      description: Translate text and revise it before finishing.
+                      input_schema:
+                        type: object
+                        required: [text, language]
+                        additionalProperties: false
+                        properties:
+                          text: {type: string, maxLength: 20000}
+                          language: {type: string}
+                          ask: {type: boolean}
+                          approval: {type: boolean}
+                      actions:
+                        - name: message
+                          title: Ask or edit
+                          input_schema:
+                            type: object
+                            required: [text]
+                            properties: {text: {type: string, minLength: 1, maxLength: 4096}}
+                            additionalProperties: false
+                        - name: restore
+                          title: Restore published text
+                          input_schema:
+                            type: object
+                            required: [content_revision]
+                            properties: {content_revision: {type: integer, minimum: 1}}
+                            additionalProperties: false
+                        - name: finish
+                          title: Finish
+                          input_schema: {type: object, additionalProperties: false}
   /relayna/broker:
     get:
       operationId: getBrokerObservations
@@ -148,6 +201,8 @@ paths:
         the task. Retry the same body to recover the original receipt even
         after sealing. The worker reports applied or rejected separately in
         a feedback status. Use /tasks/{task_id}/cancel for cancellation.
+        For relayna.conversation.v1 apply ConversationInteraction and the
+        advertised input schema. Supply expected_revision even for a question.
       requestBody:
         required: true
         content:
@@ -171,6 +226,14 @@ paths:
                   input: {answer: Financial institution}
               changeLanguage:
                 value: {interaction_id: edit-1, action: change_language, input: {language: Spanish}}
+              question:
+                value: {interaction_id: ask-1, action: message, expected_revision: 0, input: {text: 'What language is this?'}}
+              edit:
+                value: {interaction_id: edit-2, action: message, expected_revision: 0, input: {text: Translate into Spanish.}}
+              restore:
+                value: {interaction_id: restore-1, action: restore, expected_revision: 1, input: {content_revision: 1}}
+              finish:
+                value: {interaction_id: finish-1, action: finish, expected_revision: 2, input: {}}
       responses:
         '202':
           description: Durable receipt. Use the task status journal to learn the disposition.
@@ -371,6 +434,110 @@ paths:
                           interaction: {revision: 1}
                         result: {translation: La banque est proche.}
                         spec_version: '1.0'
+                conversation:
+                  summary: Revise and restore published text on translate-3
+                  value:
+                    task_id: translate-3
+                    count: 10
+                    events:
+                      - task_id: translate-3
+                        event_id: draft-a
+                        status: running
+                        timestamp: '2026-11-27T16:00:00Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 0, allowed_actions: [message, finish]}
+                          conversation: {content_revision: 1}
+                        result: {text: Bonjour tout le monde.}
+                      - task_id: translate-3
+                        event_id: reply-b
+                        status: feedback
+                        timestamp: '2026-11-27T16:00:01Z'
+                        spec_version: '1.0'
+                        message: The translation is in French.
+                        meta:
+                          interaction: {revision: 0, interaction_id: ask-1, action: message, disposition: applied}
+                          conversation: {reply_to: ask-1}
+                      - task_id: translate-3
+                        event_id: edit-c
+                        status: feedback
+                        timestamp: '2026-11-27T16:00:02Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 1, interaction_id: edit-2, action: message, disposition: applied}
+                      - task_id: translate-3
+                        event_id: part-d
+                        status: revising
+                        timestamp: '2026-11-27T16:00:03Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 1, allowed_actions: [cancel]}
+                          conversation: {partial: true, sequence: 0}
+                        result: {text: Hola}
+                      - task_id: translate-3
+                        event_id: part-e
+                        status: revising
+                        timestamp: '2026-11-27T16:00:04Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 1, allowed_actions: [cancel]}
+                          conversation: {partial: true, sequence: 1}
+                        result: {text: Hola a todos}
+                      - task_id: translate-3
+                        event_id: draft-f
+                        status: running
+                        timestamp: '2026-11-27T16:00:05Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 1, allowed_actions: [message, restore, finish]}
+                          conversation: {content_revision: 2, parent_content_revision: 1}
+                        result: {text: Hola a todos.}
+                      - task_id: translate-3
+                        event_id: restore-g
+                        status: feedback
+                        timestamp: '2026-11-27T16:00:06Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 2, interaction_id: restore-1, action: restore, disposition: applied}
+                      - task_id: translate-3
+                        event_id: draft-h
+                        status: running
+                        timestamp: '2026-11-27T16:00:07Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 2, allowed_actions: [message, restore, finish]}
+                          conversation: {content_revision: 3, parent_content_revision: 1, description: Restored}
+                        result: {text: Bonjour tout le monde.}
+                      - task_id: translate-3
+                        event_id: finish-i
+                        status: feedback
+                        timestamp: '2026-11-27T16:00:08Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 3, interaction_id: finish-1, action: finish, disposition: applied}
+                      - task_id: translate-3
+                        event_id: done-j
+                        status: completed
+                        timestamp: '2026-11-27T16:00:09Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 3, allowed_actions: []}
+                          conversation: {content_revision: 3, parent_content_revision: 1}
+                        result: {text: Bonjour tout le monde.}
+                sources:
+                  value:
+                    task_id: search-1
+                    count: 1
+                    events:
+                      - task_id: search-1
+                        event_id: results-1
+                        status: completed
+                        timestamp: '2026-11-27T16:10:00Z'
+                        spec_version: '1.0'
+                        result:
+                          text: '[{"title":"Solar energy","url":"https://example.org/solar","snippet":"A guide."}]'
+                          sources:
+                            - {title: Solar energy, url: 'https://example.org/solar', snippet: A guide.}
         '410':
           description: The supplied cursor is unknown or unavailable. Restart without it to include the earliest retained event.
           content:
@@ -434,6 +601,20 @@ paths:
                     event: status
                     data: {"task_id":"translate-1","event_id":"status-c","status":"completed","timestamp":"2026-11-27T15:00:04Z","attempt_id":"attempt-t","meta":{"interaction":{"revision":1}},"result":{"translation":"La banque est proche."},"spec_version":"1.0"}
 
+                conversation:
+                  summary: Resume translate-3 after draft-h
+                  value: |+
+                    event: ready
+                    data: {}
+
+                    id: finish-i
+                    event: status
+                    data: {"task_id":"translate-3","event_id":"finish-i","status":"feedback","timestamp":"2026-11-27T16:00:08Z","spec_version":"1.0","meta":{"interaction":{"revision":3,"interaction_id":"finish-1","action":"finish","disposition":"applied"}}}
+
+                    id: done-j
+                    event: status
+                    data: {"task_id":"translate-3","event_id":"done-j","status":"completed","timestamp":"2026-11-27T16:00:09Z","spec_version":"1.0","meta":{"interaction":{"revision":3,"allowed_actions":[]},"conversation":{"content_revision":3,"parent_content_revision":1}},"result":{"text":"Bonjour tout le monde."}}
+
                 gap:
                   value: |+
                     event: gap
@@ -466,6 +647,10 @@ components:
       $ref: 'schemas/task-envelope.schema.json#/$defs/interactiveTaskSubmission'
     InteractionRequest:
       $ref: 'schemas/interaction.schema.json#/$defs/request'
+    ConversationInteraction:
+      $ref: 'schemas/conversation.schema.json#/$defs/interaction'
+    SourceResult:
+      $ref: 'schemas/conversation.schema.json#/$defs/sourceResult'
     InteractionReceipt:
       $ref: 'schemas/interaction.schema.json#/$defs/receipt'
     InteractiveStatusEvent:

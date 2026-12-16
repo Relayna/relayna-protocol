@@ -19,9 +19,10 @@
     "feature_flags": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "spooltail.task_history.v1 advertises task replay, spooltail.cancel.v1 cancellation, spooltail.broker.v1 broker observations and relayna.interactions.v1 interactive tasks."
+      "description": "spooltail.task_history.v1 advertises task replay, spooltail.cancel.v1 cancellation, spooltail.broker.v1 broker observations, relayna.interactions.v1 interactive tasks and relayna.conversation.v1 conversational services."
     },
     "interaction": { "$ref": "interaction.schema.json#/$defs/capability" },
+    "conversation": { "$ref": "conversation.schema.json#/$defs/capability" },
     "service_metadata": {
       "type": "object",
       "required": ["capability_path", "discovery_source", "compatibility"],
@@ -33,9 +34,20 @@
       }
     }
   },
-  "if": {
-    "properties": { "feature_flags": { "contains": { "const": "relayna.interactions.v1" } } }
-  },
-  "then": { "required": ["interaction"] },
-  "else": { "not": { "required": ["interaction"] } }
+  "allOf": [
+    {
+      "if": {
+        "properties": { "feature_flags": { "contains": { "const": "relayna.interactions.v1" } } }
+      },
+      "then": { "required": ["interaction"] },
+      "else": { "not": { "required": ["interaction"] } }
+    },
+    {
+      "if": {
+        "properties": { "feature_flags": { "contains": { "const": "relayna.conversation.v1" } } }
+      },
+      "then": { "$ref": "conversation.schema.json#/$defs/descriptors" },
+      "else": { "not": { "required": ["conversation"] } }
+    }
+  ]
 }

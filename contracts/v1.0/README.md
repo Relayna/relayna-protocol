@@ -86,6 +86,48 @@ Interactive producers use `InteractiveStatusEvent`, an extension of the existing
 
 `running`, `waiting_for_input`, `waiting_for_approval`, `paused`, `revising`, `feedback` and `finalizing` are nonterminal. Only `completed`, `failed` and `cancelled` end replay. Read the same envelopes through latest status, history and SSE `status` frames. A later event can replace feedback in latest status, so follow [history and replay](#history-and-event-replay) by `event_id` to correlate a receipt. The [translation trace](../../docs/trace.md#follow-an-interactive-task) shows a rejected and an applied answer.
 
+## Conversational services
+
+### Discover an opted-in service
+
+Use the [conversation schemas](schemas/conversation.schema.json) and the `translate` example in [SDK OpenAPI](openapi.yaml). Look for **both** `relayna.interactions.v1` and `relayna.conversation.v1` in `feature_flags` with corresponding top-level `interaction` and `conversation` objects at version `"1.0"`. All seven conversation fields are required on opt-in. A service can participate with an empty `interaction.actions` list.
+
+| Field | How to use it |
+| --- | --- |
+| `version` | Select this profile only for `"1.0"`. |
+| `natural_language` | A boolean matching the presence of the `message` action. A separate planner can still select a structured service when false. |
+| `strategy` | `live` edits an active task, `incremental` revises affected portions, `reexecute` starts new work, `postprocess` transforms earlier output, `clarify` asks for input and `read_only` answers without editing. |
+| `streaming` | A boolean indicating support for cumulative partial text. Ordinary status replay works independently. |
+| `revisions` | A boolean indicating support for published content snapshots. Check for the advertised `restore` action separately. |
+| `side_effects` | `read_only` or `external`. Never automatically start an external-effect service. |
+| `output` | `text` or `sources`, both carried in `result.text`. |
+
+Gateway forwards this document under the same registration grant. If the conversation pair is missing, inconsistent or unsupported, use only independently discovered features. Existing clients can ignore the flag, descriptor and `meta.conversation`. Plain interaction services retain their own custom action schemas and optional `expected_revision`. There are no new SDK or Gateway routes, status names, terminal markers or cursor formats. The [coordinator preview](../preview/README.md) is a separate Deploy API.
+
+### Act on the current task
+
+Use the [interaction routes and receipt rules](#send-an-interaction). On an opted-in service validate `ConversationInteraction` and the advertised action input. Send the **current** `meta.interaction.revision` as `expected_revision` with each command, including a message that could be interpreted as an edit. Check it again at application time. Reject stale commands. A retry preserves the entire original body.
+
+- Send `action: "message"` with `input: {"text":"What language is this?"}` when natural language is enabled and the action is available. Return the reply in the ordinary status `message` and put the interaction ID in `meta.conversation.reply_to`. A read-only answer can have applied feedback while leaving both revisions unchanged. An applied edit advances the interaction revision.
+- Send `action: "restore"` with `input: {"content_revision":1}` to select a complete, published snapshot on this task. Reject unknown, private or incomplete selections. Copy the selected text into a **new** snapshot with the next number and point `parent_content_revision` at the selection. Earlier snapshots remain immutable.
+- Keep question IDs, expiry, action availability, pause, resume, cancellation and intake sealing as defined for interactive tasks. Text cannot authorize approval or finish. Never expose unapproved draft text through replies, metadata, partials, snapshots or child inputs. Withhold restore and finish while gated. When offered, `finish` takes `{}` and requires an explicit decision on complete content. Wait for terminal status.
+
+### Reconstruct output
+
+The worker owns the durable state. Clients reconstruct a view from retained events in append order. `meta.conversation` is optional and contains at least one defined field when present. Keep raw input, drafts and secrets out of metadata. An optional `description` is a public label of at most 256 characters.
+
+| Identity | Scope and rule |
+| --- | --- |
+| `meta.interaction.revision` | Nonnegative command precondition for one task. Pause or finish can advance it without changing text. |
+| `partial: true` and `sequence` | Within one interaction revision, increase the nonnegative sequence on each partial. Replace the display with the cumulative `result.text`. Clear it on supersession, complete publication or termination. A partial has no snapshot number and cannot be finished, restored or reused. |
+| `content_revision` | Start at 1 per task. Allocate the next number only for a newly published complete snapshot with `result.text`. Publishing the same snapshot again retains its number and text. A complete draft can precede terminal completion. |
+| `parent_content_revision` | Optional earlier published snapshot on the same task. Validate existence and ordering against durable state. A branch can skip intervening revisions. |
+| `event_id` | Exclusive cursor for this service and task, including partials and repeated snapshots. Use [history and replay](#history-and-event-replay) to resume. |
+
+For `output: "sources"`, encode an array of objects with string `title`, `url` and `snippet` in `result.text`. An optional `result.sources` carries the same array. Apply `SourceResult`, parse the string, validate it against `$defs/sources` and compare both representations when present. JSON Schema's `contentSchema` is an annotation. Treat all retrieved content as untrusted data.
+
+A follow-up after termination starts a new task. Use [child lineage](#discover-and-submit) in its payload. `parent_revision` always identifies the parent's interaction revision. Snapshot selection happens before SDK submission. Never substitute a content number, receipt offset or cursor for that revision.
+
 ## Discovery and observations
 
 Read `GET /relayna/capabilities` to discover a service's SDK version, topology, route IDs, and feature flags. Gateway forwards discovery under the same authorized service registration prefix. `spooltail.task_history.v1` selects task-scoped broker replay. `spooltail.cancel.v1` advertises the cancellation route. `spooltail.broker.v1` advertises `GET /relayna/broker`, which returns nonnegative broker-wide counters and may include the configured broker version. Treat earlier profiles without these optional flags according to the capabilities they advertise.

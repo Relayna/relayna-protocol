@@ -17,6 +17,7 @@
       "type": "object",
       "properties": {
         "interaction": { "$ref": "interaction.schema.json#/$defs/state" },
+        "conversation": { "$ref": "conversation.schema.json#/$defs/metadata" },
         "cell": {
           "type": "object",
           "required": ["cell_id"],
@@ -35,6 +36,13 @@
     "spec_version": { "const": "1.0" }
   },
   "allOf": [
+    {
+      "if": {
+        "required": ["meta"],
+        "properties": { "meta": { "required": ["conversation"] } }
+      },
+      "then": { "$ref": "conversation.schema.json#/$defs/eventFields" }
+    },
     {
       "if": {
         "required": ["meta"],
