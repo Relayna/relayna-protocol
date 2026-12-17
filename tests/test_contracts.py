@@ -12,6 +12,7 @@ from referencing.jsonschema import DRAFT202012
 CONTRACT = Path(__file__).resolve().parents[1] / "contracts" / "v1.0"
 OPENAPI, OPENAPI_URI = read_from_filename(str(CONTRACT / "openapi.yaml"))
 GATEWAY_OPENAPI, GATEWAY_URI = read_from_filename(str(CONTRACT / "gateway.openapi.yaml"))
+PREVIEW, PREVIEW_URI = read_from_filename(str(CONTRACT.parent / "preview" / "coordinator.openapi.yaml"))
 SCHEMAS = {
     path.name: json.loads(path.read_text(encoding="utf-8")) for path in (CONTRACT / "schemas").glob("*.schema.json")
 }
@@ -26,7 +27,7 @@ REGISTRY = (
     )
     .with_resources(
         (uri, DRAFT202012.create_resource(document))
-        for uri, document in ((OPENAPI_URI, OPENAPI), (GATEWAY_URI, GATEWAY_OPENAPI))
+        for uri, document in ((OPENAPI_URI, OPENAPI), (GATEWAY_URI, GATEWAY_OPENAPI), (PREVIEW_URI, PREVIEW))
     )
 )
 
@@ -52,6 +53,7 @@ class ContractTests(unittest.TestCase):
     def test_documents_and_transport_examples(self):
         validate_openapi(OPENAPI, base_uri=OPENAPI_URI)
         validate_openapi(GATEWAY_OPENAPI, base_uri=GATEWAY_URI)
+        validate_openapi(PREVIEW, base_uri=PREVIEW_URI)
         for name, schema in SCHEMAS.items():
             with self.subTest(schema=name):
                 Draft202012Validator.check_schema(schema)
@@ -64,7 +66,12 @@ class ContractTests(unittest.TestCase):
         )
 
     def test_http_json_examples(self):
-        for path, methods in OPENAPI["paths"].items():
+        for document, uri in ((OPENAPI, OPENAPI_URI), (PREVIEW, PREVIEW_URI)):
+            with self.subTest(document=uri):
+                self.check_json_examples(document, uri)
+
+    def check_json_examples(self, document, uri):
+        for path, methods in document["paths"].items():
             for method in ("get", "post"):
                 if method not in methods:
                     continue
@@ -84,7 +91,7 @@ class ContractTests(unittest.TestCase):
                             else [example["value"] for example in media["examples"].values()]
                         )
                         for example in examples:
-                            check(example, media["schema"]["$ref"])
+                            check(example, media["schema"]["$ref"], uri)
                             if path == "/status/{task_id}" and label == "200":
                                 self.assertEqual(example["task_id"], example["event"]["task_id"])
                             if path == "/history/{task_id}" and label == "200":
@@ -127,6 +134,9 @@ class ContractTests(unittest.TestCase):
         history = sdk_examples("/history/{task_id}")["translation"]["value"]["events"]
         self.assertEqual(history[1]["event_id"], "status-x")
         self.assertEqual(streams["translation"], [("ready", {}), *(("status", event) for event in history[2:])])
+        history = sdk_examples("/history/{task_id}")["conversation"]["value"]["events"]
+        self.assertEqual(history[-3]["event_id"], "draft-h")
+        self.assertEqual(streams["conversation"], [("ready", {}), *(("status", event) for event in history[-2:])])
         check({"earliest_event_id": None}, "#/components/schemas/Gap")
         check({"error": "Status subscription unavailable"}, "#/components/schemas/StreamError")
 
@@ -195,7 +205,14 @@ class ContractTests(unittest.TestCase):
                 check(instance, ref)
 
 
-class InteractionTests(unittest.TestCase):
+class SchemaTests(unittest.TestCase):
+    def assert_invalid(self, ref, instances, uri=OPENAPI_URI):
+        for instance in instances:
+            with self.subTest(instance=instance), self.assertRaises(ValidationError):
+                check(instance, ref, uri)
+
+
+class InteractionTests(SchemaTests):
     def setUp(self):
         self.capabilities = sdk_examples("/relayna/capabilities")["translation"]["value"]
         self.profile = self.capabilities["interaction"]
@@ -204,11 +221,6 @@ class InteractionTests(unittest.TestCase):
         operation = OPENAPI["paths"][INTERACTION_PATH]["post"]
         self.requests = operation["requestBody"]["content"]["application/json"]["examples"]
         self.receipts = operation["responses"]["202"]["content"]["application/json"]["examples"]
-
-    def assert_invalid(self, ref, instances):
-        for instance in instances:
-            with self.subTest(instance=instance), self.assertRaises(ValidationError):
-                check(instance, ref)
 
     def test_discovery_requires_paired_flag_and_self_contained_object_schemas(self):
         ref = "schemas/service-capability.schema.json"
@@ -446,3 +458,267 @@ class InteractionTests(unittest.TestCase):
             self.assert_invalid(
                 "#/components/schemas/StatusEvent", [status | {"meta": {"interaction": invalid | {"revision": 0}}}]
             )
+
+
+class ConversationTests(SchemaTests):
+    def setUp(self):
+        self.discovery = sdk_examples("/relayna/capabilities")["translate"]["value"]
+        self.history = sdk_examples("/history/{task_id}")["conversation"]["value"]["events"]
+        body = OPENAPI["paths"][INTERACTION_PATH]["post"]["requestBody"]["content"]["application/json"]
+        self.commands = {name: example["value"] for name, example in body["examples"].items()}
+
+    def test_opt_in_requires_both_profiles_and_consistent_actions(self):
+        ref = "schemas/service-capability.schema.json"
+        service = self.discovery
+        descriptor = service["conversation"]
+        actions = service["interaction"]
+        catalog = PREVIEW["paths"]["/api/services"]["get"]["responses"]["200"]["content"]["application/json"]
+        search = catalog["example"]["services"][0]
+        check(service | without(search, "id"), ref)
+        check(service | {"conversation": descriptor | {"side_effects": "external"}}, ref)
+        for strategy in ("live", "reexecute", "incremental", "postprocess", "clarify", "read_only"):
+            check(service | {"conversation": descriptor | {"strategy": strategy}}, ref)
+        self.assert_invalid(
+            ref,
+            [
+                without(service, "conversation"),
+                without(service, "interaction"),
+                service | {"feature_flags": ["relayna.interactions.v1"]},
+                service | {"feature_flags": ["relayna.conversation.v1"]},
+                service | {"interaction": actions | {"actions": []}},
+                *(service | {"conversation": without(descriptor, field)} for field in descriptor),
+                *(
+                    service | {"conversation": descriptor | {field: invalid}}
+                    for field, invalid in (
+                        ("version", "2.0"),
+                        ("natural_language", False),
+                        ("strategy", "custom"),
+                        ("streaming", 1),
+                        ("revisions", False),
+                        ("side_effects", "auto"),
+                        ("output", "html"),
+                    )
+                ),
+            ],
+        )
+
+    def test_commands_are_scoped_to_the_opt_in_service(self):
+        ref = "#/components/schemas/ConversationInteraction"
+        forms = {action["name"]: action["input_schema"] for action in self.discovery["interaction"]["actions"]}
+        for name in ("question", "edit", "restore", "finish"):
+            request = self.commands[name]
+            check(request, ref)
+            Draft202012Validator(forms[request["action"]]).validate(request["input"])
+            self.assert_invalid(ref, [without(request, "expected_revision")])
+            for path in ("/services/{service}" + INTERACTION_PATH, "/v1/tasks/{service}~{id}/interactions"):
+                operation = GATEWAY_OPENAPI["paths"][path]["post"]
+                body = REGISTRY.resolver(GATEWAY_URI).lookup(operation["requestBody"]["$ref"]).contents
+                check(request, body["content"]["application/json"]["schema"]["$ref"], GATEWAY_URI)
+        message = self.commands["question"]
+        restore = self.commands["restore"]
+        self.assert_invalid(
+            ref,
+            [
+                *(message | {"input": data} for data in ({}, {"text": " "}, {"text": 5}, {"text": "x", "extra": 1})),
+                *(restore | {"input": {"content_revision": value}} for value in (0, -1, 2.5, True, "1")),
+                self.commands["finish"] | {"input": {"text": "replacement"}},
+                restore | {"input": {"revision": 1}},
+                restore | {"input": {"content_revision": 1, "text": "replacement"}},
+            ],
+        )
+        # A pre-existing custom action with the same name retains the generic v1 request shape.
+        check(
+            without(message, "expected_revision") | {"input": {"body": "x"}}, "#/components/schemas/InteractionRequest"
+        )
+
+    def test_public_metadata_and_output_boundaries(self):
+        ref = "#/components/schemas/StatusEvent"
+        snapshot, _, _, partial = self.history[:4]
+        for metadata in ({"description": "x" * 256}, {"sequence": 0}, {"partial": False}):
+            check(snapshot | {"meta": {"conversation": metadata}}, ref)
+        self.assert_invalid(
+            ref,
+            [
+                *(
+                    snapshot | {"meta": {"conversation": value}}
+                    for value in (
+                        {},
+                        None,
+                        {"reply_to": "x/y"},
+                        {"text": "private"},
+                        {"unknown": "x"},
+                        {"description": "x" * 257},
+                        {"content_revision": 0},
+                        {"content_revision": True},
+                        {"parent_content_revision": 1},
+                        {"content_revision": 2, "parent_content_revision": 0},
+                        {"partial": 1},
+                        {"sequence": -1},
+                        {"sequence": 1.5},
+                    )
+                ),
+                *(
+                    partial | {"meta": partial["meta"] | {"conversation": value}}
+                    for value in ({"partial": True}, {"partial": True, "sequence": 1, "content_revision": 1})
+                ),
+                *(
+                    partial | {"meta": partial["meta"] | {"interaction": {"revision": 1, "allowed_actions": [action]}}}
+                    for action in ("restore", "finish")
+                ),
+                partial | {"status": "completed"},
+                partial | {"meta": without(partial["meta"], "interaction")},
+                *(without(event, "result") for event in (partial, snapshot)),
+                *(event | {"result": {"text": []}} for event in (partial, snapshot)),
+                *(
+                    event | {"status": status}
+                    for event in (partial, snapshot)
+                    for status in ("failed", "cancelled", "waiting_for_approval")
+                ),
+            ],
+        )
+
+    def test_replay_distinguishes_commands_partials_and_immutable_content(self):
+        submission = {"task_id": "translate-3", "payload": {"text": "Hello everyone.", "language": "French"}}
+        check(submission, "#/components/schemas/InteractiveTaskSubmission")
+        Draft202012Validator(self.discovery["interaction"]["input_schema"]).validate(submission["payload"])
+        events = self.history
+        self.assertEqual(len({event["event_id"] for event in events}), len(events))
+        for event in events:
+            check(event, "#/components/schemas/InteractiveStatusEvent")
+            check({"task_id": submission["task_id"], "event": event}, "#/components/schemas/TaskStatus")
+            self.assertEqual(event["task_id"], submission["task_id"])
+        first, reply, edit, start, end, second, restore, branch, finish, terminal = events
+        for name, previous, feedback in (
+            ("question", first, reply),
+            ("edit", reply, edit),
+            ("restore", second, restore),
+            ("finish", branch, finish),
+        ):
+            request = self.commands[name]
+            state = feedback["meta"]["interaction"]
+            self.assertEqual(request["expected_revision"], previous["meta"]["interaction"]["revision"])
+            self.assertEqual(request["action"], state["action"])
+            self.assertEqual(request["interaction_id"], state["interaction_id"])
+            self.assertEqual(state["disposition"], "applied")
+            self.assertEqual(state["revision"], request["expected_revision"] + (name != "question"))
+        self.assertEqual(reply["meta"]["conversation"], {"reply_to": self.commands["question"]["interaction_id"]})
+        self.assertTrue(reply["message"])
+        for part in (start, end):
+            self.assertTrue(part["meta"]["conversation"]["partial"])
+            self.assertEqual(part["meta"]["interaction"]["revision"], edit["meta"]["interaction"]["revision"])
+            self.assertTrue({"finish", "restore"}.isdisjoint(part["meta"]["interaction"]["allowed_actions"]))
+        self.assertLess(start["meta"]["conversation"]["sequence"], end["meta"]["conversation"]["sequence"])
+        self.assertTrue(end["result"]["text"].startswith(start["result"]["text"]))
+        snapshots = [event["meta"]["conversation"] for event in (first, second, branch, terminal)]
+        self.assertEqual([item["content_revision"] for item in snapshots], [1, 2, 3, 3])
+        self.assertEqual(snapshots[2]["parent_content_revision"], self.commands["restore"]["input"]["content_revision"])
+        self.assertEqual(first["result"], branch["result"])
+        self.assertNotEqual(second["result"], branch["result"])
+        self.assertEqual(terminal["result"], branch["result"])
+        self.assertEqual(terminal["status"], "completed")
+
+    def test_source_results_support_text_only_and_structured_readers(self):
+        result = sdk_examples("/history/{task_id}")["sources"]["value"]["events"][0]["result"]
+        ref = "#/components/schemas/SourceResult"
+        check(result, ref)
+        check(without(result, "sources"), ref)
+        # contentSchema is an annotation. Check the decoded text independently.
+        decoded = json.loads(result["text"])
+        check(decoded, "schemas/conversation.schema.json#/$defs/sources")
+        self.assertEqual(decoded, result["sources"])
+        self.assert_invalid(
+            ref,
+            [
+                without(result, "text"),
+                result | {"text": decoded},
+                result | {"sources": [without(decoded[0], "url")]},
+                result | {"sources": [decoded[0] | {"snippet": False}]},
+            ],
+        )
+
+
+class CoordinatorPreviewTests(SchemaTests):
+    def test_preview_is_session_scoped_and_reuses_the_sdk_stream(self):
+        self.assertEqual(PREVIEW["security"], [{"DemoSession": []}])
+        self.assertEqual(
+            PREVIEW["components"]["securitySchemes"]["DemoSession"],
+            {"type": "apiKey", "in": "header", "name": "X-Demo-Session"},
+        )
+        for document in (OPENAPI, GATEWAY_OPENAPI):
+            self.assertFalse(any(path.startswith("/api/") for path in document["paths"]))
+        for methods in PREVIEW["paths"].values():
+            for method in ("get", "post"):
+                if method in methods:
+                    self.assertNotIn("security", methods[method])
+        stream = PREVIEW["paths"]["/api/tasks/{id}/events"]["get"]
+        self.assertEqual(stream["parameters"][0]["name"], "Last-Event-ID")
+        response = REGISTRY.resolver(PREVIEW_URI).lookup(stream["responses"]["200"]["$ref"]).contents
+        self.assertEqual(response, OPENAPI["paths"]["/events/{task_id}"]["get"]["responses"]["200"])
+
+    def test_exclusive_turn_shapes_and_parent_selection(self):
+        request = PREVIEW["paths"]["/api/conversations/{id}/messages"]["post"]["requestBody"]
+        examples = request["content"]["application/json"]["examples"]
+        text, decision, task = [examples[name]["value"] for name in ("text", "decision", "structured")]
+        turn = "#/components/schemas/Turn"
+        start = "#/components/schemas/TaskStart"
+        check(decision | {"decision": "stop"}, turn, PREVIEW_URI)
+        check({"turn_id": task["turn_id"], "prompt": "Translate this."}, start, PREVIEW_URI)
+        for ref in (turn, start):
+            check(without(without(task, "content_revision"), "parent_task_id"), ref, PREVIEW_URI)
+            self.assert_invalid(
+                ref,
+                [
+                    without(task, "parent_task_id"),
+                    without(task, "payload"),
+                    without(task, "service"),
+                    task | {"content_revision": 0},
+                    task | {"content_revision": True},
+                    task | {"parent_revision": 2},
+                    task | {"payload": {"parent_service": "other"}},
+                    task | {"text": "extra"},
+                    task | {"prompt": "extra"},
+                    task | {"turn_id": "bad"},
+                ],
+                PREVIEW_URI,
+            )
+        self.assert_invalid(
+            turn,
+            [
+                without(text, "turn_id"),
+                without(text, "text"),
+                text | {"text": " "},
+                text | {"decision": "stop"},
+                decision | {"decision": "approve"},
+                decision | {"decision": "finish"},
+                {"turn_id": task["turn_id"], "prompt": "Translate this."},
+            ],
+            PREVIEW_URI,
+        )
+        self.assert_invalid(
+            "#/components/schemas/TaskSubmission",
+            [
+                {"task_id": "child", "payload": {}, "content_revision": 1},
+            ],
+        )
+
+    def test_conversation_creation_and_linked_timeline(self):
+        paths = PREVIEW["paths"]
+        detail = paths["/api/conversations/{id}"]["get"]["responses"]["200"]["content"]["application/json"]["example"]
+        create = "#/components/schemas/CreateConversation"
+        check({"conversation_id": detail["conversation_id"]}, create, PREVIEW_URI)
+        self.assert_invalid(create, [{}, {"conversation_id": "bad"}, detail], PREVIEW_URI)
+        linked = detail["messages"][1]
+        self.assertEqual((linked["role"], linked["service"], linked["task_id"]), ("assistant", "search", "search-1"))
+        self.assertTrue(detail["review_required"])
+        self.assertFalse(detail["busy"])
+        self.assert_invalid(
+            "#/components/schemas/Conversation",
+            [
+                *(without(detail, key) for key in detail),
+                detail | {"messages": [without(linked, "service")]},
+                detail | {"messages": [linked | {"role": "system"}]},
+                detail | {"messages": [linked | {"role": "user"}]},
+                detail | {"busy": 1},
+            ],
+            PREVIEW_URI,
+        )

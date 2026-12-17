@@ -67,11 +67,13 @@ The second command checks SSE frames against the status schemas and the resumed 
 
 | Symptom | Where to look |
 | --- | --- |
-| Zero tests, import error or unresolved reference | Check the working directory, activated interpreter, installed requirements and complete `contracts/v1.0/schemas/` tree. Keep both OpenAPI files in their original directory. |
+| Zero tests, import error or unresolved reference | Check the working directory, activated interpreter, installed requirements and complete `contracts/v1.0/schemas/` tree. Keep the SDK, Gateway and preview OpenAPI files in their original directories. |
 | Document or HTTP example failure | Check the referenced schema, response code, outer and nested task IDs, and that history `count` equals the page length. |
 | SSE failure | Check the final blank line, control frames without IDs, status IDs matching `data.event_id` and the [terminal event comparison](trace.md#recover-after-a-disconnect). |
 | Rejected work or status record | Compare the submission and work definitions. Check the reserved work ID, object result, and required cell and attempt IDs when Cell metadata is present. |
 | Interaction failure | Check the flag and descriptor together, validate the named action's input schema and compare the task, question and interaction IDs. Check the revision before and after rejected feedback. |
+| Conversation failure | Check both capability pairs. [Follow the restore](trace.md#restore-a-published-translation) and compare the command precondition, content number and replay cursor separately. Use `-k ConversationTests` for these fixtures. |
+| Coordinator preview failure | Use `-k CoordinatorPreviewTests`. Check the session header, UUIDs, mutually exclusive turn types and parent selection. |
 | Usage or observation failure | Resolve usage from the Gateway document. Check the 100-observation limit, Cell's 64-event bound and the allowed inference decisions and reason codes. |
 
 If a clean checkout fails, stop before deploying or changing the schema to accept the sample. Report the commit, test name, schema path and a minimal synthetic input to the [owning component](index.md#choose-a-deployment-profile). Keep real payloads and credentials out of reports.

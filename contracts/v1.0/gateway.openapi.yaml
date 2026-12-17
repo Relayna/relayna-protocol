@@ -5,6 +5,8 @@ info:
   description: |
     Use the registered service ID for discovery and task access. Gateway
     authenticates the caller and checks the registration grant on each route.
+    Pass through the optional relayna.conversation.v1 descriptor and actions
+    on these same routes. Coordinator sessions and turns stay outside Gateway.
 servers:
   - url: /
 security:
@@ -135,6 +137,7 @@ components:
       schema: {type: string, minLength: 1}
   requestBodies:
     Interaction:
+      description: For conversational services also apply the SDK ConversationInteraction schema.
       required: true
       content:
         application/json:

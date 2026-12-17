@@ -98,6 +98,28 @@ If the response is lost, retry that identical request. Changing `answer-1` in pl
 
 See the [interactive task contract](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/README.md#interactive-tasks) for approvals, pause, resume, cancellation, child tasks and sealing. Run the [fixture checks](validation.md#isolate-a-failure) with `-k InteractionTests` to check the wire examples offline.
 
+## Restore a published translation
+
+Use the `translate` capability and `conversation` history examples in SDK OpenAPI. Submit `{"task_id":"translate-3","payload":{"text":"Hello everyone.","language":"French"}}` to the opted-in service. The following numbers belong to this task only.
+
+| Event ID | Interaction revision | Content revision | What to display |
+| --- | --- | --- | --- |
+| `draft-a` | 0 | 1 | Complete French draft. |
+| `reply-b` | 0 | — | Reply to `ask-1` in `message`. Keep the French draft. |
+| `edit-c` | 1 | — | The worker applied the request for Spanish. |
+| `part-d`, `part-e` | 1 | — | Replace “Hola” with “Hola a todos” as the sequence advances from 0 to 1. |
+| `draft-f` | 1 | 2 | Complete Spanish draft. |
+| `restore-g`, `draft-h` | 2 | 3 | The restore applied. Snapshot 3 copies snapshot 1 and points back to it. Snapshot 2 remains available. |
+| `finish-i`, `done-j` | 3 | 3 | Finish applied, followed by terminal completion with the same French snapshot. |
+
+At `draft-f`, send this request to `POST /services/translate/tasks/translate-3/interactions`.
+
+```json
+{"interaction_id":"restore-1","action":"restore","expected_revision":1,"input":{"content_revision":1}}
+```
+
+Here the two numbers happen to coincide. At `draft-h`, finishing requires `expected_revision: 2` even though the displayed content is revision 3. Resume with `Last-Event-ID: draft-h` to get the last two status frames in the SSE example. Run the [offline checks](validation.md#isolate-a-failure) with `-k ConversationTests`.
+
 ## Correlate execution and usage
 
 - **Studio** reads the SDK timeline. Compare the task and event IDs before comparing results. A missing attempt ID is valid on some historical events.

@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "capability": {
+      "type": "object",
+      "required": ["version", "natural_language", "strategy", "streaming", "revisions", "side_effects", "output"],
+      "properties": {
+        "version": { "const": "1.0" },
+        "natural_language": { "type": "boolean" },
+        "strategy": { "enum": ["live", "reexecute", "incremental", "postprocess", "clarify", "read_only"] },
+        "streaming": { "type": "boolean" },
+        "revisions": { "type": "boolean" },
+        "side_effects": { "enum": ["read_only", "external"] },
+        "output": { "enum": ["text", "sources"] }
+      }
+    },
+    "descriptors": {
+      "type": "object",
+      "required": ["interaction", "conversation"],
+      "description": "Cross-check the two validated descriptors on service discovery and in the preview catalog.",
+      "allOf": [
+        {
+          "if": {
+            "properties": { "interaction": { "properties": {
+              "actions": { "contains": { "properties": { "name": { "const": "message" } } } }
+            } } }
+          },
+          "then": { "properties": { "conversation": { "properties": { "natural_language": { "const": true } } } } },
+          "else": { "properties": { "conversation": { "properties": { "natural_language": { "const": false } } } } }
+        },
+        {
+          "if": {
+            "properties": { "interaction": { "properties": {
+              "actions": { "contains": { "properties": { "name": { "const": "restore" } } } }
+            } } }
+          },
+          "then": { "properties": { "conversation": { "properties": { "revisions": { "const": true } } } } }
+        }
+      ]
+    },
+    "contentRevision": { "type": "integer", "minimum": 1 },
+    "interaction": {
+      "title": "Conversation interaction on an opted-in task",
+      "required": ["expected_revision"],
+      "$ref": "interaction.schema.json#/$defs/request",
+      "allOf": [
+        {
+          "if": { "properties": { "action": { "const": "message" } } },
+          "then": {
+            "properties": {
+              "input": {
+                "required": ["text"],
+                "properties": { "text": { "type": "string", "pattern": "\\S" } },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "restore" } } },
+          "then": {
+            "properties": {
+              "input": {
+                "required": ["content_revision"],
+                "properties": { "content_revision": { "$ref": "#/$defs/contentRevision" } },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "finish" } } },
+          "then": { "properties": { "input": { "maxProperties": 0 } } }
+        }
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "reply_to": { "$ref": "task-envelope.schema.json#/$defs/newHttpTaskId" },
+        "content_revision": { "$ref": "#/$defs/contentRevision" },
+        "parent_content_revision": { "$ref": "#/$defs/contentRevision" },
+        "partial": { "type": "boolean" },
+        "sequence": { "type": "integer", "minimum": 0 },
+        "description": { "type": "string", "maxLength": 256 }
+      },
+      "additionalProperties": false,
+      "dependentRequired": { "parent_content_revision": ["content_revision"] },
+      "if": { "$ref": "#/$defs/isPartial" },
+      "then": { "required": ["sequence"], "properties": { "content_revision": false } }
+    },
+    "isPartial": {
+      "required": ["partial"],
+      "properties": { "partial": { "const": true } }
+    },
+    "eventFields": {
+      "description": "Apply only when meta.conversation is present.",
+      "if": {
+        "properties": { "meta": { "properties": { "conversation": { "$ref": "#/$defs/isPartial" } } } }
+      },
+      "then": {
+        "$ref": "#/$defs/textEvent",
+        "properties": {
+          "status": { "not": { "const": "completed" } },
+          "meta": {
+            "required": ["interaction"],
+            "properties": {
+              "interaction": {
+                "properties": { "allowed_actions": { "not": { "contains": { "enum": ["restore", "finish"] } } } }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "if": {
+          "properties": { "meta": { "properties": { "conversation": { "required": ["content_revision"] } } } }
+        },
+        "then": { "$ref": "#/$defs/textEvent" }
+      }
+    },
+    "textEvent": {
+      "required": ["result"],
+      "properties": {
+        "status": { "not": { "enum": ["waiting_for_approval", "failed", "cancelled"] } },
+        "result": { "required": ["text"], "properties": { "text": { "type": "string" } } }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["title", "url", "snippet"],
+        "properties": {
+          "title": { "type": "string" },
+          "url": { "type": "string" },
+          "snippet": { "type": "string" }
+        }
+      }
+    },
+    "sourceResult": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": {
+          "type": "string",
+          "contentMediaType": "application/json",
+          "contentSchema": { "$ref": "#/$defs/sources" }
+        },
+        "sources": { "$ref": "#/$defs/sources" }
+      }
+    }
+  }
+}
