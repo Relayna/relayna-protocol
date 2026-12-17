@@ -1,8 +1,10 @@
 openapi: 3.1.1
 info:
   title: Relayna SDK Service
-  version: "1.0"
+  version: "1.1.0"
   description: |
+    Contract collection 1.1.0 uses the v1.0 task envelope. Discover optional
+    features per service before using interactions, snapshots or task history.
     Single-task SDK HTTP contract including optional portable services on
     Spooltail or RabbitMQ with Redis. No native broker connection is required
     by HTTP clients. A 202 confirms receipt. Follow status to completion.

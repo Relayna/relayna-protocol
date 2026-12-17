@@ -1,8 +1,10 @@
 openapi: 3.1.1
 info:
   title: Relayna Gateway Tasks
-  version: "1.0"
+  version: "1.1.0"
   description: |
+    Contract collection 1.1.0 uses the v1.0 task envelope. Discover optional
+    features per service before using interactions, snapshots or task history.
     Use the registered service ID for discovery and task access. Gateway
     authenticates the caller and checks the registration grant on each route.
     Both route families require access.relayna_tasks, an explicit service grant,

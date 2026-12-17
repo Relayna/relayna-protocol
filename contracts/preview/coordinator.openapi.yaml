@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Relayna Deploy conversation coordinator preview
-  version: conversation-v1-preview
+  version: 1.1.0-preview
   description: |
     Optional same-origin browser API for a trusted local demo. These routes
     belong to Deploy and may evolve independently of the SDK and Gateway.

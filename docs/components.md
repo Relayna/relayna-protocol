@@ -1,5 +1,14 @@
 # Check version compatibility
 
+## Contract collection 1.1.0
+
+The SDK and Gateway OpenAPI documents identify the collection in `info.version`.
+The coordinator document is a separate `1.1.0-preview` API. Existing tasks and
+statuses keep `spec_version: "1.0"`. Neither a document version nor a broker
+name grants access to an operation. Read discovery for the selected service
+and check the caller's grants. Legacy services without a portable profile
+can continue using the original task routes.
+
 ## Identify the version you are testing
 
 At the [verified main revision](https://github.com/Relayna/relayna-protocol/commit/73272a77fa9bd8e6130ec3c95fed62da2dc287f8), Protocol had no release tags or GitHub releases. **v1.0** names the single-task contract directory. Use the commit and directory together to identify the source you validated. The examples, tests and bundled deployment scripts describe that checkout. Component releases advance independently.
