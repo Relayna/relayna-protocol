@@ -1,5 +1,14 @@
 # Check version compatibility
 
+## Contract collection 1.1.0
+
+The SDK and Gateway OpenAPI documents identify the collection in `info.version`.
+The coordinator document is a separate `1.1.0-preview` API. Existing tasks and
+statuses keep `spec_version: "1.0"`. Neither a document version nor a broker
+name grants access to an operation. Read discovery for the selected service
+and check the caller's grants. Legacy services without a portable profile
+can continue using the original task routes.
+
 ## Identify the version you are testing
 
 At the [verified main revision](https://github.com/Relayna/relayna-protocol/commit/73272a77fa9bd8e6130ec3c95fed62da2dc287f8), Protocol had no release tags or GitHub releases. **v1.0** names the single-task contract directory. Use the commit and directory together to identify the source you validated. The examples, tests and bundled deployment scripts describe that checkout. Component releases advance independently.
@@ -26,13 +35,16 @@ Read `GET /relayna/capabilities` from the SDK or use the authorized Gateway regi
 
 | Feature flag | Enabled behavior |
 | --- | --- |
+| `relayna.service.v1` | Validate the [portable service profile](portable-services.md) and require its backend to match `topology_kind`. |
+| `relayna.task_history.v1` | Task history and exclusive event replay on either portable backend. |
+| `relayna.cancel.v1` | Graceful cancellation when the portable profile also declares `cancellation: true`. |
 | `spooltail.task_history.v1` | Task-scoped history at `GET /history/{task_id}`. The older query-based `GET /history` has a separate contract. |
 | `spooltail.cancel.v1` | Durable cancellation intent. Only enable with a broker that supports atomic settlement as `cancelled`. |
 | `spooltail.broker.v1` | Broker-wide counters at the SDK's `GET /relayna/broker`. The version can be absent. |
 | `relayna.interactions.v1` | The top-level `interaction` descriptor has version `"1.0"`. Send [task actions](trace.md#follow-an-interactive-task) to `POST /tasks/{task_id}/interactions` and follow worker feedback through status replay. |
 | `relayna.conversation.v1` | Requires the interactive profile plus `conversation.version: "1.0"`. Use the existing interaction route for advertised messages and restores. [Trace published content](trace.md#restore-a-published-translation) through history and SSE. |
 
-When discovery fails, check registration and access before proceeding. If an optional flag is absent, skip that operation. An older client can still use the supported submission and read routes. Existing RabbitMQ, Redis and alias behavior lies outside this Spooltail profile.
+When discovery fails, check registration and access before proceeding. If an optional flag is absent, skip that operation. An older client can still use the supported submission and read routes. Legacy RabbitMQ, Redis and alias contracts remain independent. A backend name alone cannot establish portable support.
 
 ## Review a proposed change
 

@@ -69,9 +69,15 @@ class ContractTests(unittest.TestCase):
         )
 
     def test_http_json_examples(self):
-        for document, uri in ((OPENAPI, OPENAPI_URI), (PREVIEW, PREVIEW_URI)):
+        for document, uri in ((OPENAPI, OPENAPI_URI), (GATEWAY_OPENAPI, GATEWAY_URI), (PREVIEW, PREVIEW_URI)):
             with self.subTest(document=uri):
                 self.check_json_examples(document, uri)
+                for section in ("requestBodies", "responses"):
+                    for name, component in document["components"].get(section, {}).items():
+                        media = component.get("content", {}).get("application/json", {})
+                        if "example" in media:
+                            with self.subTest(component=name):
+                                check(media["example"], media["schema"]["$ref"], uri)
 
     def check_json_examples(self, document, uri):
         for path, methods in document["paths"].items():
@@ -125,6 +131,9 @@ class ContractTests(unittest.TestCase):
                 streams[name] = messages
 
         self.assertEqual([kind for kind, _ in streams["status"]], ["ready", "status", "status"])
+        for name in ("report", "review"):
+            events = sdk_examples("/history/{task_id}")[name]["value"]["events"]
+            self.assertEqual(streams[name], [("ready", {}), *(("status", event) for event in events[1:])])
         self.assertEqual([kind for kind, _ in streams["gap"]], ["gap"])
         first_event = streams["status"][1][1]
         last_event = streams["status"][-1][1]
@@ -379,7 +388,10 @@ class InteractionTests(SchemaTests):
                     (operation["responses"]["202"], self.receipts["answer"]),
                 ):
                     media = resolve(component["$ref"]).contents["content"]["application/json"]
-                    self.assertEqual(media["example"], fixture["value"])
+                    expected = fixture["value"]
+                    if path.startswith("/v1/tasks/") and "task_id" in expected:
+                        expected = expected | {"task_id": "translate~" + expected["task_id"]}
+                    self.assertEqual(media["example"], expected)
                     check(media["example"], media["schema"]["$ref"], GATEWAY_URI)
 
     def test_translation_receipts_feedback_and_terminal_status(self):
@@ -751,7 +763,7 @@ def check_workflow(nodes, catalog):
     TopologicalSorter(edges).prepare()
     for node in nodes:
         service = catalog.get(node["service"], {})
-        descriptor = service.get("conversation", {})
+        descriptor = service.get("conversation") or service.get("service_profile", {})
         if descriptor.get("side_effects") != "read_only" or descriptor.get("strategy") == "clarify":
             raise ValueError("Ineligible registration")
         schema = service["interaction"]["input_schema"]
@@ -978,6 +990,304 @@ class CoordinatorPreviewTests(SchemaTests):
                 detail | {"messages": [linked | {"role": "system"}]},
                 detail | {"messages": [linked | {"role": "user"}]},
                 detail | {"busy": 1},
+            ],
+            PREVIEW_URI,
+        )
+
+
+def check_portable_forms(entry):
+    """Compare values and validate embedded schemas beyond JSON Schema's structural checks."""
+    profile = entry["service_profile"]
+    interaction = entry.get("interaction")
+    actions = []
+    if interaction:
+        if any(interaction[key] != profile[key] for key in ("title", "input_schema")):
+            raise ValueError("Inconsistent portable form")
+        actions = interaction["actions"]
+        if len({action["name"] for action in actions}) != len(actions):
+            raise ValueError("Duplicate action")
+    for form in [profile["input_schema"], *(action["input_schema"] for action in actions)]:
+        Draft202012Validator.check_schema(form)
+        fields = form.get("properties", {})
+        if set(form.get("required", [])) - fields.keys():
+            raise ValueError("Unknown required field")
+        for field in fields.values():
+            for low, high in (("minimum", "maximum"), ("minLength", "maxLength")):
+                if low in field and high in field and field[low] > field[high]:
+                    raise ValueError("Inverted bounds")
+            validator = Draft202012Validator(field)
+            for value in field.get("enum", []):
+                validator.validate(value)
+            if "default" in field:
+                validator.validate(field["default"])
+
+
+class PortableServiceTests(SchemaTests):
+    discovery = "schemas/service-capability.schema.json"
+    catalog_ref = "#/components/schemas/Catalog"
+
+    def setUp(self):
+        self.examples = sdk_examples("/relayna/capabilities")
+        catalog = PREVIEW["paths"]["/api/services"]["get"]["responses"]["200"]["content"]["application/json"]["example"]
+        self.catalog = {service["id"]: service for service in catalog["services"]}
+
+    def test_backend_mode_matrix_from_discovery_to_terminal_result(self):
+        cases = [
+            ("report", "standard", "report", {"text": "Solar energy"}),
+            ("review", "interactive", "review", {"text": "Solar energy"}),
+            ("translate", "conversational", "conversation", {"text": "Hello everyone.", "language": "French"}),
+        ]
+        for backend in ("spooltail", "rabbitmq_redis"):
+            for service, mode, trace, payload in cases:
+                with self.subTest(backend=backend, mode=mode):
+                    caps = self.examples[f"{service}_{backend}"]["value"]
+                    check(caps, self.discovery)
+                    check_portable_forms(caps)
+                    profile = caps["service_profile"]
+                    self.assertEqual((profile["backend"], profile["mode"]), (backend, mode))
+                    self.assertEqual("interaction" in caps, mode != "standard")
+                    self.assertEqual("conversation" in caps, mode == "conversational")
+                    self.assertEqual("spooltail.broker.v1" in caps["feature_flags"], backend == "spooltail")
+                    form = profile["input_schema"]
+                    Draft202012Validator(form).validate(payload)
+                    with self.assertRaises(ValidationError):
+                        Draft202012Validator(form).validate(payload | {"text": []})
+                    history = sdk_examples("/history/{task_id}")[trace]["value"]
+                    task_id, events = history["task_id"], history["events"]
+                    check({"task_id": task_id, "payload": payload}, "#/components/schemas/TaskSubmission")
+                    check({"task_id": task_id}, "#/components/schemas/TaskAccepted")
+                    self.assertEqual(len({event["event_id"] for event in events}), len(events))
+                    terminals = [e for e in events if e["status"] in {"completed", "failed", "cancelled"}]
+                    self.assertEqual(terminals, [events[-1]])
+                    check({"task_id": task_id, "event": events[-1]}, "#/components/schemas/TaskStatus")
+                    self.assertIsInstance(events[-1]["result"]["text"], str)
+                    if mode == "standard":
+                        self.assertFalse(any("interaction" in event.get("meta", {}) for event in events))
+                    else:
+                        for event in events:
+                            check(event, "#/components/schemas/InteractiveStatusEvent")
+
+                    entry = {"id": service, "service_profile": profile}
+                    entry["interaction"] = caps.get("interaction") or {
+                        **{key: profile[key] for key in ("version", "title", "description", "input_schema")},
+                        "actions": [],
+                    }
+                    if "conversation" in caps:
+                        entry["conversation"] = caps["conversation"]
+                    check({"services": [entry], "planner_enabled": False}, self.catalog_ref, PREVIEW_URI)
+                    check_portable_forms(entry)
+                    if service in self.catalog and backend == "spooltail":
+                        self.assertEqual(entry, self.catalog[service])
+
+    def test_portable_pairing_flags_and_cancellation(self):
+        for backend in ("spooltail", "rabbitmq_redis"):
+            caps = self.examples[f"report_{backend}"]["value"]
+            profile, flags = caps["service_profile"], caps["feature_flags"]
+            disabled = caps | {
+                "service_profile": profile | {"cancellation": False},
+                "feature_flags": [flag for flag in flags if not flag.endswith(".cancel.v1")],
+            }
+            check(disabled, self.discovery)
+            check(caps | {"feature_flags": [*flags, "future.feature"]}, self.discovery)
+            self.assert_invalid(
+                self.discovery,
+                [
+                    without(caps, "service_profile"),
+                    caps | {"topology_kind": "rabbitmq_redis" if backend == "spooltail" else "spooltail"},
+                    caps
+                    | {
+                        "interaction": self.catalog["report"]["interaction"],
+                        "feature_flags": [*flags, "relayna.interactions.v1"],
+                    },
+                    disabled | {"feature_flags": flags},
+                    *(
+                        caps | {"feature_flags": [f for f in flags if f != flag]}
+                        for flag in ("relayna.service.v1", "relayna.task_history.v1", "relayna.cancel.v1")
+                    ),
+                ],
+            )
+        caps = self.examples["report_rabbitmq_redis"]["value"]
+        profile, flags = caps["service_profile"], caps["feature_flags"]
+        self.assert_invalid(
+            self.discovery,
+            [
+                caps | {"feature_flags": [*flags, flag]}
+                for flag in ("spooltail.broker.v1", "spooltail.task_history.v1", "spooltail.cancel.v1")
+            ],
+        )
+        self.assert_invalid(
+            "#/components/schemas/ServiceProfile",
+            [
+                *(without(profile, field) for field in profile),
+                *(
+                    profile | change
+                    for change in (
+                        {"version": "2.0"},
+                        {"mode": "chat"},
+                        {"backend": "redis"},
+                        {"url": "private"},
+                        {"cancellation": 1},
+                        {"output": "html"},
+                        {"side_effects": "unknown"},
+                    )
+                ),
+            ],
+        )
+
+    def test_portable_descriptors_and_forms_fail_closed(self):
+        review = self.examples["review_spooltail"]["value"]
+        interaction = review["interaction"]
+        action = interaction["actions"][0]
+        chat = self.examples["translate_rabbitmq_redis"]["value"]
+        self.assert_invalid(
+            self.discovery,
+            [
+                review | {"service_profile": review["service_profile"] | {"mode": "conversational"}},
+                chat | {"service_profile": chat["service_profile"] | {"mode": "interactive"}},
+                *(
+                    chat | {"conversation": chat["conversation"] | change}
+                    for change in ({"side_effects": "external"}, {"output": "sources"})
+                ),
+                *(
+                    review | {"interaction": interaction | {"actions": actions}}
+                    for actions in (
+                        [],
+                        [action | {"name": "cancel"}],
+                        [action | {"name": "message"}],
+                        [action | {"name": "restore"}],
+                    )
+                ),
+            ],
+        )
+        for change in ({"title": "Other"}, {"input_schema": {"type": "object"}}, {"actions": [action, action]}):
+            with self.assertRaises(ValueError):
+                check_portable_forms(review | {"interaction": interaction | change})
+        for field in (
+            {"type": "object"},
+            {"type": "array"},
+            {"type": "number"},
+            {"type": "string", "pattern": ".*"},
+            {"$ref": "#/x"},
+            {"type": "boolean", "default": 1},
+            {"type": "integer", "enum": [True]},
+        ):
+            form = {"type": "object", "properties": {"text": field}}
+            self.assert_invalid(
+                self.discovery,
+                [
+                    review | {"service_profile": review["service_profile"] | {"input_schema": form}},
+                    review | {"interaction": interaction | {"actions": [action | {"input_schema": form}]}},
+                ],
+            )
+        form = interaction["input_schema"]
+        self.assert_invalid(
+            "schemas/service-profile.schema.json#/$defs/form",
+            [form | {"additionalProperties": True}, form | {"$ref": "https://example.org"}],
+        )
+        self.assert_invalid(
+            "#/components/schemas/ServiceProfile",
+            [
+                review["service_profile"] | {"input_schema": form | {"properties": {name: {"type": "string"}}}}
+                for name in ("parent_task_id", "parent_service", "parent_revision", "$syntax")
+            ],
+        )
+        for change in (
+            {"required": ["absent"]},
+            {"properties": {"text": {"type": "string", "minLength": 4, "maxLength": 3}}},
+        ):
+            with self.assertRaises(ValueError):
+                check_portable_forms({"service_profile": {"input_schema": form | change}})
+
+    def test_gateway_aliases_and_errors(self):
+        paths = GATEWAY_OPENAPI["paths"]
+        resolve = REGISTRY.resolver(GATEWAY_URI).lookup
+        for method, route, alias, success in (
+            ("post", "/tasks", "", "202"),
+            ("get", "/status/{task_id}", "/{task_id}", "200"),
+            ("get", "/history/{task_id}", "/{task_id}/history", "200"),
+            ("get", "/events/{task_id}", "/{task_id}/events", "200"),
+            ("post", "/tasks/{task_id}/cancel", "/{task_id}/cancel", "202"),
+        ):
+            registered = paths["/services/{service}" + route][method]
+            global_route = paths["/v1/tasks" + alias][method]
+            self.assertEqual(registered["responses"][success], global_route["responses"][success])
+            for op in (registered, global_route):
+                self.assertNotIn("security", op)
+                self.assertTrue({"401", "403", "404", "default"} <= op["responses"].keys())
+                if "events" in route or "history" in route:
+                    param = resolve(op["parameters"][-1]["$ref"]).contents
+                    self.assertEqual(param["name"], "after" if "history" in route else "Last-Event-ID")
+        submission = GATEWAY_OPENAPI["components"]["requestBodies"]["QualifiedSubmission"]["content"][
+            "application/json"
+        ]
+        check(submission["example"], submission["schema"]["$ref"], GATEWAY_URI)
+        self.assert_invalid(
+            submission["schema"]["$ref"],
+            [
+                submission["example"] | {"task_id": value}
+                for value in ("review", "review~", "Review~doc", "review~.doc", "review~" + "x" * 250)
+            ],
+            GATEWAY_URI,
+        )
+        error = GATEWAY_OPENAPI["components"]["responses"]["BadSubmission"]["content"]["application/json"]["example"]
+        for body in (error, {"detail": "Service unavailable"}):
+            check(body, "#/components/schemas/TaskError", GATEWAY_URI)
+        self.assert_invalid(
+            "#/components/schemas/TaskError",
+            [{"error": without(error["error"], "request_id")}, {"detail": False}],
+            GATEWAY_URI,
+        )
+        for path in ("/tasks", INTERACTION_PATH, "/tasks/{task_id}/cancel"):
+            self.assertTrue({"409", "503"} <= OPENAPI["paths"][path]["post"]["responses"].keys())
+
+    def test_coordinator_approval_and_read_only_graph(self):
+        operation = PREVIEW["paths"]["/api/tasks/{id}/interactions"]["post"]
+        command = operation["requestBody"]["content"]["application/json"]["example"]
+        receipt = operation["responses"]["202"]["content"]["application/json"]["example"]
+        ref = "#/components/schemas/PortableInstruction"
+        check(command, ref, PREVIEW_URI)
+        self.assert_invalid(
+            ref,
+            [
+                without(command, "question_id"),
+                without(command, "expected_revision"),
+                command | {"interaction_id": "approve-1"},
+                command | {"input": {"approved": "yes"}},
+                command | {"prompt": "yes"},
+            ],
+            PREVIEW_URI,
+        )
+        waiting, feedback, finalizing, done = sdk_examples("/history/{task_id}")["review"]["value"]["events"]
+        state = waiting["meta"]["interaction"]
+        self.assertEqual(command["question_id"], state["question"]["id"])
+        self.assertEqual(command["expected_revision"], state["revision"])
+        self.assertIn(command["action"], state["allowed_actions"])
+        self.assertEqual(command["interaction_id"], receipt["interaction_id"])
+        self.assertEqual(receipt["task_id"], done["task_id"])
+        self.assertEqual(feedback["meta"]["interaction"]["interaction_id"], receipt["interaction_id"])
+        self.assertEqual(feedback["meta"]["interaction"]["disposition"], "applied")
+        for event in (waiting, feedback, finalizing):
+            self.assertNotIn("result", event)
+        self.assertEqual(done["result"], {"text": "Solar energy"})
+        report = self.catalog["report"]
+        review = self.catalog["review"]
+        nodes = [
+            {"id": "check", "service": "review", "payload": {"text": "Solar energy"}},
+            {"id": "document", "service": "report", "payload": {}, "depends_on": ["check"]},
+        ]
+        check_workflow(nodes, self.catalog)
+        external = report | {"service_profile": report["service_profile"] | {"side_effects": "external"}}
+        with self.assertRaises(ValueError):
+            check_workflow(nodes, self.catalog | {"report": external})
+        self.assert_invalid(
+            self.catalog_ref,
+            [
+                {"planner_enabled": False, "services": [bad]}
+                for bad in (
+                    report | {"interaction": report["interaction"] | {"actions": review["interaction"]["actions"]}},
+                    review | {"conversation": self.catalog["search"]["conversation"]},
+                    report | {"feature_flags": ["relayna.interactions.v1"]},
+                )
             ],
             PREVIEW_URI,
         )

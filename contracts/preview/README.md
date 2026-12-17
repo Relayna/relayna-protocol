@@ -2,6 +2,31 @@
 
 [Coordinator OpenAPI](coordinator.openapi.yaml) describes the browser-facing conversation routes and extensions to manual submission and replay. This local preview is owned by [Relayna Deploy](https://github.com/Relayna/relayna-deploy). It is independent of the [v1.0 SDK and Gateway profile](../v1.0/README.md#conversational-services). A client can continue using the existing manual task UI when conversations are disabled.
 
+## Use portable registrations
+
+The [portable extension](../v1.0/README.md#portable-services) also works with the manual task API. When `GET /api/services` includes `service_profile`, preserve that object and show the mode and backend. The coordinator validates the SDK flag pairs, topology, forms and effects before exposing the entry. It normalizes `version`, `title`, `description` and `input_schema` into the existing `interaction` form. For standard mode only this catalog form supplies `actions: []`. It enables no actions. Only conversational services include `conversation`. Legacy catalog entries keep their original shape.
+
+1. Submit `{"turn_id":"bd1a2530-371f-40a5-963b-48950ed38872","service":"review","payload":{"text":"Solar energy"}}` to `POST /api/tasks`. Keep the returned task ID. List the session's recently accepted tasks with `GET /api/tasks`.
+2. Follow `GET /api/tasks/{id}/events` or `GET /api/tasks/{id}/history`. After a history `410` restart without a cursor. The coordinator can replace the upstream gap object with a safe string.
+3. Send an explicit action to `POST /api/tasks/{id}/interactions` with a UUID `interaction_id`. Apply `PortableInstruction` for portable services. Include `expected_revision` even on interactive tasks here. Check the current allowed action and supply the current question ID for approval or answer. The coordinator can reject a stale control with `409` before a receipt. Workers check again at application. See the [approval trace](../../docs/portable-services.md#follow-an-approval-through-replay).
+4. Offer an empty `POST /api/tasks/{id}/cancel` only when cancellation is enabled. An unsupported coordinator control returns `422`. An unknown or unowned task returns `404`. Require a terminal event before consuming output.
+
+A portable read-only registration can participate in a graph or follow-up without a conversation descriptor. Use its declared output and effects internally. Never synthesize client actions, chat support or approval. For a completed standard parent without an interaction revision, use `parent_revision: 0` for lineage. A new child gets a new task ID. A public snapshot selector is meaningful only on a service publishing snapshots.
+
+For an explicit workflow, submit this turn when workflows are enabled. Start the report only after approval **and** successful completion. A decline blocks the report. Never substitute a conversation Continue or a planner response for approval.
+
+```json
+{
+  "turn_id": "f8989283-566d-417e-a015-e4c565af569b",
+  "workflow": {
+    "nodes": [
+      {"id":"check","service":"review","payload":{"text":"Solar energy"}},
+      {"id":"document","service":"report","payload":{},"depends_on":["check"]}
+    ]
+  }
+}
+```
+
 ## Open and resume a conversation
 
 Use one random UUID in `X-Demo-Session` on every same-origin request. Keep it across reloads and private to the owner. A session ID grants access in this trusted local demo. Check ownership on every read, stream, turn, control and parent lookup. Gateway credentials stay on the server.

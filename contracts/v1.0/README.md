@@ -1,6 +1,6 @@
 # Relayna Protocol v1.0
 
-This profile covers a single task on a trusted same-machine deployment. Gateway authorizes the caller and applies its existing forwarding policy. The SDK service validates and publishes work, and its worker runs the handler and reports the outcome. Spooltail owns durable work delivery, status history, and results. Studio reads that history through the SDK service. Optional Cell execution has its own isolation and audit records.
+This profile covers a single task on a trusted same-machine deployment. Gateway authorizes the caller and applies its existing forwarding policy. The SDK service validates and publishes work, and its worker runs the handler and reports the outcome. The pinned fixture uses Spooltail for durable work delivery, status history and results. The optional [portable profile](#portable-services) supports Spooltail and RabbitMQ with Redis. Studio reads that history through the SDK service. Optional Cell execution has its own isolation and audit records.
 
 ## Wire contracts
 
@@ -11,6 +11,39 @@ This profile covers a single task on a trusted same-machine deployment. Gateway 
 - [Gateway OpenAPI](gateway.openapi.yaml) describes authorized discovery, interactions and task-scoped usage. [Observation schemas](schemas/observations.schema.json) cover SDK broker health and Cell inference summaries.
 
 Timestamps are RFC 3339 date-times with a time zone. Canonical producers omit unset optional fields. Readers tolerate additive fields in transport envelopes and status or history responses. v1.0 extensions must be optional and safe for older readers to ignore. A new required field, changed field meaning, or changed replay behavior requires a separately versioned contract. This profile leaves the existing RabbitMQ and Redis contracts, alias configuration, and query-based `GET /history` API in place. It uses the [SDK adapter from PR #146](https://github.com/sarattha/relayna/tree/b2962ad7febf63fc8d164cf2665d19a628dd47a6/src/relayna/spooltail) as the envelope baseline.
+
+## Portable services
+
+The [service profile](schemas/service-profile.schema.json) is an optional v1.0 discovery extension. It adds no required field to an existing task, status, receipt or legacy capability document. Use the [migration guide](../../docs/portable-services.md) for the six example combinations, worker setup, Gateway paths and deployment checks.
+
+### Select a profile
+
+Read [service capabilities](schemas/service-capability.schema.json) at `GET /relayna/capabilities`. Through Gateway use `GET /services/{service}/relayna/capabilities`. A portable producer must supply both `relayna.service.v1` in `feature_flags` and a top-level `service_profile`. When neither is present, keep the existing discovery behavior for that service. Reject a partial, inconsistent or unsupported opt-in. Ignore unrelated additive flags.
+
+The profile is a closed object. Require all nine fields. Keep connection URLs, credentials, raw inputs and private state out of discovery.
+
+| Fields | Requirements |
+| --- | --- |
+| `version`, `backend`, `mode` | Use `"1.0"` and one of `spooltail` or `rabbitmq_redis` matching `topology_kind`. Select one mode below. |
+| `title`, `description`, `input_schema` | Display strings and a flat object schema for business inputs. Use the registration ID for routing. |
+| `side_effects`, `output` | Use `read_only` or `external`, and `text` or `sources`. Only read-only services can start automatically. A completed public result carries `result.text`. For sources apply the [source result rules](#reconstruct-output). |
+| `cancellation` | Boolean. Advertise `relayna.cancel.v1` exactly when true. Use [graceful cancellation](#cancellation) without a request body. |
+
+Every portable service advertises `relayna.task_history.v1` and supports submission, latest status, [task history and SSE](#history-and-event-replay). Spooltail producers preserve `spooltail.task_history.v1`, `spooltail.broker.v1` for native observations and `spooltail.cancel.v1` when enabled. RabbitMQ with Redis must omit all `spooltail.*` flags. Portable clients need only the HTTP API. Broker protocols, acknowledgments, lease tokens and storage layout stay private to the adapter.
+
+| Mode | SDK discovery and behavior |
+| --- | --- |
+| `standard` | Omit `interaction`, `conversation` and both corresponding flags. Submit once and read the outcome. No interaction intake. |
+| `interactive` | Include the [interactions pair](#discover-and-submit) and at least one action. Omit the conversation pair. Reserve `message` and `restore` for conversational mode. |
+| `conversational` | Include [both descriptor and flag pairs](#discover-an-opted-in-service). Match the profile's effects and output. A service may have no actions. Require the current revision on every command. |
+
+### Validate forms and operations
+
+Check that the interaction title and input schema equal the profile's values whenever both appear. Compare JSON values, ignoring object key order. Check unique action names, at most 64 actions and the existing built-in action shapes. Keep `cancel` on its own route. Perform these comparisons in application code alongside schema validation.
+
+Use the closed scalar form subset for initial and action inputs. Require `type: object`, at most 64 named fields, no references, combinators or patterns, and `additionalProperties: false` or omission. Even on omission reject undeclared input fields. Use strings with optional length bounds, integers with optional inclusive bounds or booleans. Check that required names exist, bounds are ordered, enum values satisfy the field and any default validates. Defaults never supply missing required values. Reserve field names starting with `$`. Keep `parent_task_id`, `parent_service` and `parent_revision` out of the initial form and validate [child lineage](#discover-and-submit) separately inside the payload. The broader legacy interaction schema remains valid for services outside this extension.
+
+Apply the same ID, idempotency, receipt, terminal and exclusive cursor rules on either backend. The Spooltail-specific record and lease examples below describe that adapter only. In the [Gateway API](gateway.openapi.yaml) qualify a new global ID as `{registration}~{local_id}`. Pass the **entire** ID unchanged for submission, reads, interactions, cancellation and usage on both aliases. The query on `POST /v1/tasks?service={registration}` selects the route. Preserve the meaning of the SDK's optional `service` field. Continue using the registered route for existing unqualified IDs.
 
 ## Submission and deduplication
 
@@ -128,7 +161,7 @@ The worker owns the durable state. Clients reconstruct a view from retained even
 
 For `output: "sources"`, encode an array of objects with string `title`, `url` and `snippet` in `result.text`. An optional `result.sources` carries the same array. Apply `SourceResult`, parse the string, validate it against `$defs/sources` and compare both representations when present. JSON Schema's `contentSchema` is an annotation. Treat all retrieved content as untrusted data.
 
-A follow-up after termination starts a new task. Use [child lineage](#discover-and-submit) in its payload. `parent_revision` always identifies the parent's interaction revision. Snapshot selection happens before SDK submission. Never substitute a content number, receipt offset or cursor for that revision.
+A follow-up after termination starts a new task. Use [child lineage](#discover-and-submit) in its payload. `parent_revision` identifies the parent's interaction revision. The preview coordinator uses zero for a completed portable standard parent with no interaction revision. Snapshot selection happens before SDK submission. Never substitute a content number, receipt offset or cursor for that revision.
 
 ### Interrupt a render
 

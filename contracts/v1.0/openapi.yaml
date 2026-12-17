@@ -1,9 +1,13 @@
 openapi: 3.1.1
 info:
   title: Relayna SDK Service
-  version: "1.0"
+  version: "1.1.0"
   description: |
-    Single-task SDK HTTP contract for the Spooltail-backed Relayna service.
+    Contract collection 1.1.0 uses the v1.0 task envelope. Discover optional
+    features per service before using interactions, snapshots or task history.
+    Single-task SDK HTTP contract including optional portable services on
+    Spooltail or RabbitMQ with Redis. No native broker connection is required
+    by HTTP clients. A 202 confirms receipt. Follow status to completion.
     See README.md in this directory for lifecycle, replay, and compatibility rules.
 servers:
   - url: /
@@ -16,7 +20,13 @@ paths:
         Use interactions only with relayna.interactions.v1 and the matching
         top-level interaction descriptor. Conversational services also pair
         relayna.conversation.v1 with conversation version "1.0".
-        Obtain the service ID from registration.
+        Obtain the service ID from registration. Portable discovery requires
+        relayna.service.v1, service_profile version "1.0", matching topology_kind
+        and relayna.task_history.v1. Require relayna.cancel.v1 exactly when
+        cancellation is true. Validate the profile before offering its controls.
+        Standard omits both descriptors. Interactive omits conversation.
+        In other modes compare interaction.title and interaction.input_schema
+        to the profile. Backend choice never authorizes a feature.
       responses:
         '200':
           description: SDK capability document with additive feature flags.
@@ -81,7 +91,7 @@ paths:
                       capability_path: /relayna/capabilities
                       discovery_source: live
                       compatibility: capabilities_v1
-                    conversation:
+                    conversation: &translateConversation
                       version: '1.0'
                       natural_language: true
                       strategy: incremental
@@ -89,11 +99,11 @@ paths:
                       revisions: true
                       side_effects: read_only
                       output: text
-                    interaction:
+                    interaction: &translateInteraction
                       version: '1.0'
                       title: Translate
                       description: Translate text and revise it before finishing.
-                      input_schema:
+                      input_schema: &translateInput
                         type: object
                         required: [text, language]
                         additionalProperties: false
@@ -120,9 +130,159 @@ paths:
                         - name: finish
                           title: Finish
                           input_schema: {type: object, additionalProperties: false}
+                report_spooltail:
+                  value:
+                    relayna_version: '1.0.0'
+                    topology_kind: spooltail
+                    alias_config_summary: &noAliases {aliasing_enabled: false, payload_aliases: {}, http_aliases: {}}
+                    supported_routes: &statusRoutes [status.events, status.latest, status.history]
+                    feature_flags: [relayna.service.v1, relayna.task_history.v1, relayna.cancel.v1, spooltail.task_history.v1, spooltail.cancel.v1, spooltail.broker.v1]
+                    service_metadata: &reportMetadata
+                      service_title: report
+                      capability_path: /relayna/capabilities
+                      discovery_source: live
+                      compatibility: capabilities_v1
+                    service_profile:
+                      version: '1.0'
+                      backend: spooltail
+                      mode: standard
+                      title: Prepare report
+                      description: Format the supplied material as a report with a title. No document is stored or sent.
+                      side_effects: read_only
+                      output: text
+                      cancellation: true
+                      input_schema: &reportInput
+                        type: object
+                        additionalProperties: false
+                        required: [text]
+                        properties:
+                          text: {type: string, minLength: 1, maxLength: 20000, title: Material}
+                          title: {type: string, minLength: 1, maxLength: 120, title: Title, default: Research brief}
+                report_rabbitmq_redis:
+                  value:
+                    relayna_version: '1.0.0'
+                    topology_kind: rabbitmq_redis
+                    alias_config_summary: *noAliases
+                    supported_routes: *statusRoutes
+                    feature_flags: [relayna.service.v1, relayna.task_history.v1, relayna.cancel.v1]
+                    service_metadata: *reportMetadata
+                    service_profile:
+                      version: '1.0'
+                      backend: rabbitmq_redis
+                      mode: standard
+                      title: Prepare report
+                      description: Format the supplied material as a report with a title. No document is stored or sent.
+                      side_effects: read_only
+                      output: text
+                      cancellation: true
+                      input_schema: *reportInput
+                review_spooltail:
+                  value:
+                    relayna_version: '1.0.0'
+                    topology_kind: spooltail
+                    alias_config_summary: *noAliases
+                    supported_routes: *statusRoutes
+                    feature_flags: [relayna.service.v1, relayna.task_history.v1, relayna.cancel.v1, relayna.interactions.v1, spooltail.task_history.v1, spooltail.cancel.v1, spooltail.broker.v1]
+                    service_metadata: &reviewMetadata
+                      service_title: review
+                      capability_path: /relayna/capabilities
+                      discovery_source: live
+                      compatibility: capabilities_v1
+                    service_profile:
+                      version: '1.0'
+                      backend: spooltail
+                      mode: interactive
+                      title: Review text
+                      description: Release the original text only after explicit approval.
+                      side_effects: read_only
+                      output: text
+                      cancellation: true
+                      input_schema: &reviewInput
+                        type: object
+                        additionalProperties: false
+                        required: [text]
+                        properties:
+                          text: {type: string, title: Text, minLength: 1, maxLength: 20000}
+                    interaction: &reviewInteraction
+                      version: '1.0'
+                      title: Review text
+                      description: Release the original text only after explicit approval.
+                      input_schema: *reviewInput
+                      actions:
+                        - name: approve
+                          title: Approve
+                          input_schema:
+                            type: object
+                            additionalProperties: false
+                            required: [approved]
+                            properties: {approved: {type: boolean, title: Approved}}
+                review_rabbitmq_redis:
+                  value:
+                    relayna_version: '1.0.0'
+                    topology_kind: rabbitmq_redis
+                    alias_config_summary: *noAliases
+                    supported_routes: *statusRoutes
+                    feature_flags: [relayna.service.v1, relayna.task_history.v1, relayna.cancel.v1, relayna.interactions.v1]
+                    service_metadata: *reviewMetadata
+                    service_profile:
+                      version: '1.0'
+                      backend: rabbitmq_redis
+                      mode: interactive
+                      title: Review text
+                      description: Release the original text only after explicit approval.
+                      side_effects: read_only
+                      output: text
+                      cancellation: true
+                      input_schema: *reviewInput
+                    interaction: *reviewInteraction
+                translate_spooltail:
+                  value:
+                    relayna_version: '1.0.0'
+                    topology_kind: spooltail
+                    alias_config_summary: *noAliases
+                    supported_routes: *statusRoutes
+                    feature_flags: [relayna.service.v1, relayna.task_history.v1, relayna.cancel.v1, relayna.interactions.v1, relayna.conversation.v1, spooltail.task_history.v1, spooltail.cancel.v1, spooltail.broker.v1]
+                    service_metadata: &translateMetadata
+                      service_title: translate
+                      capability_path: /relayna/capabilities
+                      discovery_source: live
+                      compatibility: capabilities_v1
+                    service_profile:
+                      version: '1.0'
+                      backend: spooltail
+                      mode: conversational
+                      title: Translate
+                      description: Translate text and revise it before finishing.
+                      side_effects: read_only
+                      output: text
+                      cancellation: true
+                      input_schema: *translateInput
+                    interaction: *translateInteraction
+                    conversation: *translateConversation
+                translate_rabbitmq_redis:
+                  value:
+                    relayna_version: '1.0.0'
+                    topology_kind: rabbitmq_redis
+                    alias_config_summary: *noAliases
+                    supported_routes: *statusRoutes
+                    feature_flags: [relayna.service.v1, relayna.task_history.v1, relayna.cancel.v1, relayna.interactions.v1, relayna.conversation.v1]
+                    service_metadata: *translateMetadata
+                    service_profile:
+                      version: '1.0'
+                      backend: rabbitmq_redis
+                      mode: conversational
+                      title: Translate
+                      description: Translate text and revise it before finishing.
+                      side_effects: read_only
+                      output: text
+                      cancellation: true
+                      input_schema: *translateInput
+                    interaction: *translateInteraction
+                    conversation: *translateConversation
   /relayna/broker:
     get:
       operationId: getBrokerObservations
+      description: Spooltail only. Portable clients do not require this endpoint.
       summary: Read the broker's live counters through the SDK
       responses:
         '200':
@@ -132,6 +292,8 @@ paths:
               schema:
                 $ref: 'schemas/observations.schema.json#/$defs/broker'
               example: {broker: spooltail, payload_reads: 12, recovered_frames: 0, version: '0.0.6'}
+        '404':
+          description: Native broker observations disabled or unavailable for this backend.
   /tasks:
     post:
       operationId: submitTask
@@ -139,7 +301,9 @@ paths:
       description: |
         Retry an ambiguous submission with the same task ID and request. An
         equivalent retry uses the first committed work record, including its
-        timestamp. A different submission using that ID conflicts. For interactive
+        timestamp. A different submission using that ID conflicts. For portable
+        tasks validate the business fields against service_profile.input_schema.
+        Validate child lineage separately when present. For interactive
         tasks apply InteractiveTaskSubmission and validate payload against
         the advertised input_schema. Submit a child with a new task_id and
         optional parent references inside payload.
@@ -184,6 +348,8 @@ paths:
                         type: missing
                 serviceMismatch:
                   value: {detail: Service does not match the configured service}
+        '503':
+          $ref: '#/components/responses/Unavailable'
         '5XX':
           description: The service could not confirm publication. Retry with the original ID and input.
   /tasks/{task_id}/interactions:
@@ -246,8 +412,14 @@ paths:
                   value: {task_id: translate-1, interaction_id: answer-1, status: received, offset: 7}
                 answer:
                   value: {task_id: translate-1, interaction_id: answer-2, status: received, offset: 8}
+        '403':
+          description: The service denied the interaction.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+              example: {detail: Interaction denied}
         '404':
-          description: The task is unknown.
+          description: The task is unknown or this route is disabled.
           content:
             application/json:
               schema:
@@ -271,6 +443,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
               example: {detail: An answer requires question_id}
+        '503':
+          $ref: '#/components/responses/Unavailable'
         '5XX':
           description: Receipt is uncertain. Retry with the original interaction ID and request.
   /tasks/{task_id}/cancel:
@@ -280,7 +454,9 @@ paths:
       operationId: requestTaskCancellation
       summary: Request cancellation of an accepted task
       description: |
-        Available on cancellation-enabled services. No request body is needed.
+        Portable services require service_profile.cancellation and relayna.cancel.v1.
+        Request graceful cancellation without a body. Portable SDK routers
+        also accept an explicit graceful mode. No other mode is portable.
         The intent is durable and idempotent. A successful request can still
         race with completion. Read status for the broker's final outcome.
         If cancellation wins during streaming, stop downstream work, discard
@@ -295,7 +471,7 @@ paths:
                 $ref: '#/components/schemas/TaskAccepted'
               example: {task_id: task-42}
         '404':
-          description: The task is unknown.
+          description: The task is unknown or this route is disabled.
           content:
             application/json:
               schema:
@@ -308,6 +484,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
               example: {detail: Task is already terminal}
+        '422':
+          description: Invalid task ID or unsupported cancellation mode.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ValidationProblem'}
+              example: {detail: Invalid cancellation mode}
+        '503':
+          $ref: '#/components/responses/Unavailable'
         '5XX':
           description: The service could not confirm a durable intent. Check status and retry if still needed.
   /status/{task_id}:
@@ -344,6 +528,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
               example: {detail: No status found for the requested task}
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /history/{task_id}:
     parameters:
       - $ref: '#/components/parameters/TaskId'
@@ -364,6 +550,68 @@ paths:
               schema:
                 $ref: '#/components/schemas/TaskHistory'
               examples:
+                report:
+                  summary: Standard result with no interaction state
+                  value:
+                    task_id: report~doc~1
+                    count: 2
+                    events:
+                      - task_id: report~doc~1
+                        event_id: report-a
+                        status: processing
+                        timestamp: '2026-12-01T09:00:00Z'
+                        spec_version: '1.0'
+                      - task_id: report~doc~1
+                        event_id: report-b
+                        status: completed
+                        timestamp: '2026-12-01T09:00:01Z'
+                        spec_version: '1.0'
+                        result: {text: "# Research brief\n\nSolar energy"}
+                review:
+                  summary: Explicit approval through either task alias
+                  value:
+                    task_id: review~doc~1
+                    count: 4
+                    events:
+                      - task_id: review~doc~1
+                        event_id: review-a
+                        status: waiting_for_approval
+                        timestamp: '2026-12-01T10:00:00Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction:
+                            revision: 0
+                            allowed_actions: [approve, cancel]
+                            question:
+                              id: q-release
+                              prompt: Release the submitted text?
+                              expires_at: '2026-12-01T10:05:00Z'
+                      - task_id: review~doc~1
+                        event_id: review-b
+                        status: feedback
+                        timestamp: '2026-12-01T10:00:20Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction:
+                            revision: 1
+                            interaction_id: a445ca24-1144-4ce0-9682-92f7a7dab728
+                            action: approve
+                            disposition: applied
+                      - task_id: review~doc~1
+                        event_id: review-c
+                        status: finalizing
+                        timestamp: '2026-12-01T10:00:21Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 1, allowed_actions: []}
+                      - task_id: review~doc~1
+                        event_id: review-d
+                        status: completed
+                        timestamp: '2026-12-01T10:00:22Z'
+                        spec_version: '1.0'
+                        meta:
+                          interaction: {revision: 1, allowed_actions: []}
+                        result: {text: Solar energy}
                 page:
                   value:
                     task_id: task-42
@@ -558,6 +806,8 @@ paths:
                 $ref: '#/components/schemas/GapProblem'
               example:
                 detail: {earliest_event_id: status-r9}
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /events/{task_id}:
     parameters:
       - $ref: '#/components/parameters/TaskId'
@@ -585,6 +835,34 @@ paths:
               schema:
                 type: string
               examples:
+                report:
+                  summary: Resume report~doc~1 after report-a
+                  value: |+
+                    event: ready
+                    data: {}
+
+                    id: report-b
+                    event: status
+                    data: {"task_id":"report~doc~1","event_id":"report-b","status":"completed","timestamp":"2026-12-01T09:00:01Z","spec_version":"1.0","result":{"text":"# Research brief\n\nSolar energy"}}
+
+                review:
+                  summary: Resume review~doc~1 after review-a
+                  value: |+
+                    event: ready
+                    data: {}
+
+                    id: review-b
+                    event: status
+                    data: {"task_id":"review~doc~1","event_id":"review-b","status":"feedback","timestamp":"2026-12-01T10:00:20Z","spec_version":"1.0","meta":{"interaction":{"revision":1,"interaction_id":"a445ca24-1144-4ce0-9682-92f7a7dab728","action":"approve","disposition":"applied"}}}
+
+                    id: review-c
+                    event: status
+                    data: {"task_id":"review~doc~1","event_id":"review-c","status":"finalizing","timestamp":"2026-12-01T10:00:21Z","spec_version":"1.0","meta":{"interaction":{"revision":1,"allowed_actions":[]}}}
+
+                    id: review-d
+                    event: status
+                    data: {"task_id":"review~doc~1","event_id":"review-d","status":"completed","timestamp":"2026-12-01T10:00:22Z","spec_version":"1.0","meta":{"interaction":{"revision":1,"allowed_actions":[]}},"result":{"text":"Solar energy"}}
+
                 status:
                   value: |+
                     event: ready
@@ -667,6 +945,8 @@ paths:
                   dataSchema: {$ref: '#/components/schemas/Gap'}
                 error:
                   dataSchema: {$ref: '#/components/schemas/StreamError'}
+        '503':
+          $ref: '#/components/responses/Unavailable'
 components:
   parameters:
     TaskId:
@@ -677,7 +957,16 @@ components:
       schema:
         type: string
         minLength: 1
+  responses:
+    Unavailable:
+      description: Backend unavailable. Retry an uncertain write with the original identity and body.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example: {detail: Service unavailable}
   schemas:
+    ServiceProfile:
+      $ref: 'schemas/service-profile.schema.json'
     TaskSubmission:
       $ref: 'schemas/task-envelope.schema.json#/$defs/submitTask'
     InteractiveTaskSubmission:

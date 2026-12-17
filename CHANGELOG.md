@@ -1,0 +1,8 @@
+# Relayna Protocol changelog
+
+## 1.1.0 - 2026-12-17
+
+- Describe the [portable service capabilities](docs/portable-services.md) for standard, interactive and conversational workers on both Spooltail and RabbitMQ with Redis. Include six discovery examples and form validation rules.
+- Define feedback receipts, revision checks, questions, approval, streaming partials, restore and per-revision usage in the [SDK](contracts/v1.0/openapi.yaml) and [Gateway](contracts/v1.0/gateway.openapi.yaml) documents.
+- Add a separate [coordinator preview](contracts/preview/coordinator.openapi.yaml) for session events, workflow graphs, reruns and cancellation.
+- Keep the [v1.0 envelope](contracts/v1.0/README.md), IDs and replay cursors compatible. Clients opt in through service discovery. The pinned compatibility deployment is unchanged.
