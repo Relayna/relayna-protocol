@@ -19,8 +19,9 @@
     "feature_flags": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Includes spooltail.task_history.v1; spooltail.cancel.v1 advertises cancellation and spooltail.broker.v1 advertises broker observations."
+      "description": "spooltail.task_history.v1 advertises task replay, spooltail.cancel.v1 cancellation, spooltail.broker.v1 broker observations and relayna.interactions.v1 interactive tasks."
     },
+    "interaction": { "$ref": "interaction.schema.json#/$defs/capability" },
     "service_metadata": {
       "type": "object",
       "required": ["capability_path", "discovery_source", "compatibility"],
@@ -31,5 +32,10 @@
         "compatibility": { "const": "capabilities_v1" }
       }
     }
-  }
+  },
+  "if": {
+    "properties": { "feature_flags": { "contains": { "const": "relayna.interactions.v1" } } }
+  },
+  "then": { "required": ["interaction"] },
+  "else": { "not": { "required": ["interaction"] } }
 }

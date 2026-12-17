@@ -17,6 +17,7 @@ SCHEMAS = {
 }
 TASK_SCHEMA = "task-envelope.schema.json"
 STATUS_SCHEMA = "status-event.schema.json"
+INTERACTION_PATH = "/tasks/{task_id}/interactions"
 REGISTRY = (
     Registry()
     .with_resources(
@@ -37,6 +38,14 @@ def check(instance, ref, base_uri=OPENAPI_URI):
         format_checker=FormatChecker(),
     )
     validator.validate(instance)
+
+
+def sdk_examples(path):
+    return OPENAPI["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["examples"]
+
+
+def without(record, field):
+    return {key: value for key, value in record.items() if key != field}
 
 
 class ContractTests(unittest.TestCase):
@@ -115,6 +124,9 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(last_event["status"], "completed")
         latest = OPENAPI["paths"]["/status/{task_id}"]["get"]["responses"]["200"]["content"]["application/json"]
         self.assertEqual(last_event, latest["example"]["event"])
+        history = sdk_examples("/history/{task_id}")["translation"]["value"]["events"]
+        self.assertEqual(history[1]["event_id"], "status-x")
+        self.assertEqual(streams["translation"], [("ready", {}), *(("status", event) for event in history[2:])])
         check({"earliest_event_id": None}, "#/components/schemas/Gap")
         check({"error": "Status subscription unavailable"}, "#/components/schemas/StreamError")
 
@@ -181,3 +193,256 @@ class ContractTests(unittest.TestCase):
         for ref, instance in invalid:
             with self.subTest(ref=ref), self.assertRaises(ValidationError):
                 check(instance, ref)
+
+
+class InteractionTests(unittest.TestCase):
+    def setUp(self):
+        self.capabilities = sdk_examples("/relayna/capabilities")["translation"]["value"]
+        self.profile = self.capabilities["interaction"]
+        self.submissions = SCHEMAS[TASK_SCHEMA]["$defs"]["interactiveTaskSubmission"]["examples"]
+        self.history = sdk_examples("/history/{task_id}")["translation"]["value"]
+        operation = OPENAPI["paths"][INTERACTION_PATH]["post"]
+        self.requests = operation["requestBody"]["content"]["application/json"]["examples"]
+        self.receipts = operation["responses"]["202"]["content"]["application/json"]["examples"]
+
+    def assert_invalid(self, ref, instances):
+        for instance in instances:
+            with self.subTest(instance=instance), self.assertRaises(ValidationError):
+                check(instance, ref)
+
+    def test_discovery_requires_paired_flag_and_self_contained_object_schemas(self):
+        ref = "schemas/service-capability.schema.json"
+        standard = sdk_examples("/relayna/capabilities")["standard"]["value"]
+        check(standard, ref)
+        check(self.capabilities, ref)
+        check(standard | {"feature_flags": ["future.feature"]}, ref)
+        self.assert_invalid(
+            ref,
+            [
+                standard | {"feature_flags": ["relayna.interactions.v1"]},
+                standard | {"interaction": self.profile},
+                self.capabilities | {"interaction": self.profile | {"version": "2.0"}},
+            ],
+        )
+
+        action = self.profile["actions"][0]
+        self.assert_invalid(
+            "schemas/interaction.schema.json#/$defs/capability",
+            [
+                without(self.profile, "actions"),
+                self.profile | {"actions": [without(action, "input_schema")]},
+                self.profile | {"actions": [action | {"name": "changeLanguage"}]},
+            ],
+        )
+        for schema in (
+            None,
+            {},
+            {"type": "string"},
+            {"type": "object", "required": "text"},
+            {"type": "object", "properties": {"text": {"type": "unknown"}}},
+            {"type": "object", "$ref": "other.json"},
+            {"type": "object", "properties": {"text": {"$ref": "https://example.org/text"}}},
+            {"type": "object", "$defs": {"field": {"anyOf": [{"$dynamicRef": "//example.org/field"}]}}},
+        ):
+            self.assert_invalid(
+                "schemas/interaction.schema.json#/$defs/capability",
+                [
+                    self.profile | {"input_schema": schema},
+                    self.profile | {"actions": [action | {"input_schema": schema}]},
+                ],
+            )
+        local = {
+            "type": "object",
+            "$defs": {"text": {"type": "string"}},
+            "properties": {"language": {"$ref": "#/$defs/text"}},
+        }
+        check(local, "schemas/interaction.schema.json#/$defs/inputSchema")
+        Draft202012Validator(local).validate({"language": "French"})
+
+    def test_advertised_forms_validate_submission_and_custom_action_inputs(self):
+        submit = self.profile["input_schema"]
+        action = self.profile["actions"][0]
+        request = self.requests["changeLanguage"]["value"]
+        self.assertEqual(request["action"], action["name"])
+        for schema in (submit, action["input_schema"]):
+            Draft202012Validator.check_schema(schema)
+        for submission in self.submissions:
+            Draft202012Validator(submit).validate(submission["payload"])
+        Draft202012Validator(action["input_schema"]).validate(request["input"])
+        payload = self.submissions[0]["payload"]
+        for invalid in (
+            without(payload, "text"),
+            payload | {"language": "unknown"},
+            payload | {"formal": 1},
+            payload | {"alternatives": 0.5},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                Draft202012Validator(submit).validate(invalid)
+        with self.assertRaises(ValidationError):
+            Draft202012Validator(action["input_schema"]).validate({"language": 1})
+
+    def test_interaction_request_and_receipt_boundaries(self):
+        ref = "#/components/schemas/InteractionRequest"
+        answer = self.requests["answer"]["value"]
+        approve = answer | {"action": "approve", "input": {"approved": False}}
+        check(without(answer, "expected_revision"), ref)
+        check(approve, ref)
+        for action in ("pause", "resume"):
+            check({"interaction_id": "a" + "_-~.0" * 51, "action": action, "input": {}}, ref)
+        self.assert_invalid(
+            ref,
+            [
+                *(without(answer, field) for field in ("interaction_id", "action", "input", "question_id")),
+                without(approve, "question_id"),
+                *(answer | {"interaction_id": value} for value in ("", "a\n", ".hidden", "a/b", "a" * 257)),
+                *(answer | {"expected_revision": value} for value in (-1, True, 1.5, None)),
+                *(answer | {"action": value} for value in ("Cancel", "cancel", "a-b", "a__b", "a_", "1a", "a\n")),
+                *(
+                    answer | {"input": value}
+                    for value in ([], {}, {"answer": ""}, {"answer": 1}, {"answer": "a", "b": 1})
+                ),
+                approve | {"input": {"approved": "false"}},
+                approve | {"input": {"approved": 1}},
+                answer | {"action": "pause"},
+                answer | {"action": "resume"},
+                answer | {"question_id": "q/1"},
+                answer | {"task_id": "different"},
+            ],
+        )
+        receipt = self.receipts["answer"]["value"]
+        self.assert_invalid(
+            "#/components/schemas/InteractionReceipt",
+            [
+                *(without(receipt, field) for field in receipt),
+                receipt | {"status": "applied"},
+                receipt | {"offset": "8"},
+                receipt | {"interaction_id": "a/b"},
+                receipt | {"input": {}},
+            ],
+        )
+
+    def test_receipt_offset_is_nonnegative_on_every_interaction_route(self):
+        receipt = self.receipts["answer"]["value"]
+        for document, uri, path in (
+            (OPENAPI, OPENAPI_URI, INTERACTION_PATH),
+            (GATEWAY_OPENAPI, GATEWAY_URI, "/services/{service}" + INTERACTION_PATH),
+            (GATEWAY_OPENAPI, GATEWAY_URI, "/v1/tasks/{service}~{id}/interactions"),
+        ):
+            with self.subTest(path=path):
+                response = document["paths"][path]["post"]["responses"]["202"]
+                if "$ref" in response:
+                    response = REGISTRY.resolver(uri).lookup(response["$ref"]).contents
+                ref = response["content"]["application/json"]["schema"]["$ref"]
+                check(receipt | {"offset": 0}, ref, uri)
+                with self.assertRaises(ValidationError):
+                    check(receipt | {"offset": -1}, ref, uri)
+
+    def test_gateway_preserves_registration_grants_and_interaction_shapes(self):
+        paths = GATEWAY_OPENAPI["paths"]
+        resolve = REGISTRY.resolver(GATEWAY_URI).lookup
+        discovery = paths["/services/{service}/relayna/capabilities"]["get"]
+        response = resolve(discovery["responses"]["200"]["$ref"]).contents
+        self.assertEqual(response, OPENAPI["paths"]["/relayna/capabilities"]["get"]["responses"]["200"])
+        self.assertEqual(GATEWAY_OPENAPI["security"], [{"RelaynaKey": []}])
+        for path in ("/services/{service}" + INTERACTION_PATH, "/v1/tasks/{service}~{id}/interactions"):
+            with self.subTest(path=path):
+                operation = paths[path]["post"]
+                self.assertNotIn("security", operation)
+                self.assertTrue({"202", "401", "403", "404", "409", "422"} <= operation["responses"].keys())
+                for component, fixture in (
+                    (operation["requestBody"], self.requests["answer"]),
+                    (operation["responses"]["202"], self.receipts["answer"]),
+                ):
+                    media = resolve(component["$ref"]).contents["content"]["application/json"]
+                    self.assertEqual(media["example"], fixture["value"])
+                    check(media["example"], media["schema"]["$ref"], GATEWAY_URI)
+
+    def test_translation_receipts_feedback_and_terminal_status(self):
+        task_id = self.submissions[0]["task_id"]
+        self.assertEqual(self.history["task_id"], task_id)
+        events = self.history["events"]
+        self.assertEqual(len({event["event_id"] for event in events}), len(events))
+        self.assertEqual(
+            [event["status"] for event in events],
+            ["waiting_for_input", "feedback", "feedback", "finalizing", "completed"],
+        )
+        for event in events:
+            check(event, "#/components/schemas/InteractiveStatusEvent")
+            check({"task_id": task_id, "event": event}, "#/components/schemas/TaskStatus")
+
+        waiting, rejected, applied, finalizing, completed = [event["meta"]["interaction"] for event in events]
+        for name, feedback in (("staleAnswer", rejected), ("answer", applied)):
+            request = self.requests[name]["value"]
+            receipt = self.receipts[name]["value"]
+            self.assertEqual(receipt["task_id"], task_id)
+            self.assertEqual(receipt["interaction_id"], request["interaction_id"])
+            self.assertEqual(feedback["interaction_id"], request["interaction_id"])
+            self.assertEqual(feedback["action"], request["action"])
+            self.assertEqual(request["expected_revision"], waiting["revision"])
+            self.assertIn(request["action"], waiting["allowed_actions"])
+            self.assertNotIn("input", feedback)
+        self.assertNotEqual(self.requests["staleAnswer"]["value"]["question_id"], waiting["question"]["id"])
+        self.assertEqual(self.requests["answer"]["value"]["question_id"], waiting["question"]["id"])
+        self.assertEqual((rejected["disposition"], rejected["revision"]), ("rejected", waiting["revision"]))
+        self.assertEqual((applied["disposition"], applied["revision"]), ("applied", waiting["revision"] + 1))
+        self.assertEqual(finalizing["allowed_actions"], [])
+        self.assertEqual(finalizing["revision"], applied["revision"])
+        self.assertEqual(completed["revision"], applied["revision"])
+
+    def test_only_interactive_events_require_interaction_metadata(self):
+        ref = "#/components/schemas/InteractiveStatusEvent"
+        waiting, feedback = self.history["events"][:2]
+        state = feedback["meta"]["interaction"]
+        question = waiting["meta"]["interaction"]["question"]
+        for status in ("running", "waiting_for_approval", "paused", "revising", "failed", "cancelled"):
+            check(waiting | {"status": status, "meta": {"interaction": {"revision": 0}}}, ref)
+        legacy = waiting | {"status": "processing", "meta": {"custom": True}}
+        check(legacy, "#/components/schemas/StatusEvent")
+        self.assert_invalid(
+            ref,
+            [
+                legacy,
+                feedback | {"meta": {}},
+                waiting | {"status": "unknown"},
+                feedback | {"meta": {"interaction": state, "input": {"answer": "private"}}},
+            ],
+        )
+        self.assert_invalid(
+            "#/components/schemas/StatusEvent",
+            [
+                feedback | {"meta": {"interaction": invalid}}
+                for invalid in [
+                    *(without(state, key) for key in ("revision", "interaction_id", "action", "disposition")),
+                    state | {"revision": -1},
+                    state | {"disposition": "received"},
+                    state | {"allowed_actions": ["Invalid"]},
+                    state | {"input": {"answer": "private"}},
+                    state | {"question": question | {"expires_at": "2026-11-27T15:05:00"}},
+                    state | {"question": question | {"choices": [1]}},
+                    state | {"question": question | {"answer": "private"}},
+                    state | {"question": {"prompt": "Missing ID"}},
+                ]
+            ],
+        )
+
+    def test_child_lineage_is_opt_in_and_uses_a_distinct_task(self):
+        parent, child = self.submissions
+        ref = "#/components/schemas/InteractiveTaskSubmission"
+        check(parent, ref)
+        check(child, ref)
+        self.assertNotEqual(child["task_id"], parent["task_id"])
+        lineage = {k: v for k, v in child["payload"].items() if k.startswith("parent_")}
+        self.assertEqual(lineage["parent_task_id"], parent["task_id"])
+        self.assertEqual(lineage["parent_revision"], self.history["events"][-1]["meta"]["interaction"]["revision"])
+        status = self.history["events"][0] | {"task_id": child["task_id"], "status": "running"}
+        check(
+            status | {"meta": {"interaction": lineage | {"revision": 0}}}, "#/components/schemas/InteractiveStatusEvent"
+        )
+        self.assert_invalid(ref, [child | lineage])
+        for invalid in ({"parent_revision": -1}, {"parent_service": ""}, {"parent_task_id": "bad/id"}):
+            submission = child | {"payload": child["payload"] | invalid}
+            check(submission, "#/components/schemas/TaskSubmission")
+            self.assert_invalid(ref, [submission])
+            self.assert_invalid(
+                "#/components/schemas/StatusEvent", [status | {"meta": {"interaction": invalid | {"revision": 0}}}]
+            )

@@ -29,6 +29,7 @@ Read `GET /relayna/capabilities` from the SDK or use the authorized Gateway regi
 | `spooltail.task_history.v1` | Task-scoped history at `GET /history/{task_id}`. The older query-based `GET /history` has a separate contract. |
 | `spooltail.cancel.v1` | Durable cancellation intent. Only enable with a broker that supports atomic settlement as `cancelled`. |
 | `spooltail.broker.v1` | Broker-wide counters at the SDK's `GET /relayna/broker`. The version can be absent. |
+| `relayna.interactions.v1` | The top-level `interaction` descriptor has version `"1.0"`. Send [task actions](trace.md#follow-an-interactive-task) to `POST /tasks/{task_id}/interactions` and follow worker feedback through status replay. |
 
 When discovery fails, check registration and access before proceeding. If an optional flag is absent, skip that operation. An older client can still use the supported submission and read routes. Existing RabbitMQ, Redis and alias behavior lies outside this Spooltail profile.
 

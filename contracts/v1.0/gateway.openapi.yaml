@@ -1,12 +1,82 @@
 openapi: 3.1.1
 info:
-  title: Relayna Gateway Task Usage
+  title: Relayna Gateway Tasks
   version: "1.0"
+  description: |
+    Use the registered service ID for discovery and task access. Gateway
+    authenticates the caller and checks the registration grant on each route.
 servers:
   - url: /
 security:
   - RelaynaKey: []
 paths:
+  /services/{service}/relayna/capabilities:
+    parameters:
+      - $ref: '#/components/parameters/Service'
+    get:
+      operationId: discoverRegisteredServiceCapabilities
+      summary: Discover the SDK profile under an authorized registration
+      responses:
+        '200':
+          $ref: 'openapi.yaml#/paths/~1relayna~1capabilities/get/responses/200'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /services/{service}/tasks/{task_id}/interactions:
+    parameters:
+      - $ref: '#/components/parameters/Service'
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          $ref: 'schemas/task-envelope.schema.json#/$defs/newHttpTaskId'
+    post:
+      operationId: submitRegisteredTaskInteraction
+      summary: Forward an interaction to an authorized SDK task
+      requestBody:
+        $ref: '#/components/requestBodies/Interaction'
+      responses:
+        '202':
+          $ref: '#/components/responses/InteractionReceived'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/InteractionConflict'
+        '422':
+          $ref: '#/components/responses/InvalidInteraction'
+  /v1/tasks/{service}~{id}/interactions:
+    parameters:
+      - $ref: '#/components/parameters/Service'
+      - name: id
+        in: path
+        required: true
+        description: Task ID after the registration separator. Preserve any further tildes.
+        schema:
+          $ref: 'schemas/task-envelope.schema.json#/$defs/newHttpTaskId'
+    post:
+      operationId: submitTaskInteractionByHandle
+      summary: Submit an interaction by Gateway task handle
+      description: Uses the same authorization, task scope and deduplication as the registered route.
+      requestBody:
+        $ref: '#/components/requestBodies/Interaction'
+      responses:
+        '202':
+          $ref: '#/components/responses/InteractionReceived'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/InteractionConflict'
+        '422':
+          $ref: '#/components/responses/InvalidInteraction'
   /services/{registration}/tasks/{task_id}/usage:
     parameters:
       - name: registration
@@ -56,6 +126,44 @@ paths:
         '403':
           description: The authenticated caller lacks the explicit task registration grant.
 components:
+  parameters:
+    Service:
+      name: service
+      in: path
+      required: true
+      description: Gateway service registration ID.
+      schema: {type: string, minLength: 1}
+  requestBodies:
+    Interaction:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/interaction.schema.json#/$defs/request'
+          example:
+            interaction_id: answer-2
+            action: answer
+            question_id: q1
+            expected_revision: 0
+            input: {answer: Financial institution}
+  responses:
+    InteractionReceived:
+      description: Durable receipt. An identical retry returns the original receipt. Follow status for worker feedback.
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/interaction.schema.json#/$defs/receipt'
+          example: {task_id: translate-1, interaction_id: answer-2, status: received, offset: 8}
+    Unauthenticated:
+      description: Gateway authentication is required.
+    Forbidden:
+      description: The authenticated caller lacks the explicit task registration grant.
+    TaskNotFound:
+      description: Unknown registration or task.
+    InteractionConflict:
+      description: Interaction ID reused with different content or new interaction after sealing.
+    InvalidInteraction:
+      description: Invalid interaction request, action or input.
   securitySchemes:
     RelaynaKey:
       type: http

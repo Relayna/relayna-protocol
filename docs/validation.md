@@ -60,9 +60,10 @@ Run with verbose output. To focus on one test, use a substring of the failing me
 ```sh
 python -m unittest discover -s tests -p 'test_contracts.py' -v
 python -m unittest discover -s tests -p 'test_contracts.py' -k sse -v
+python -m unittest discover -s tests -p 'test_contracts.py' -k InteractionTests -v
 ```
 
-The second command should run one test. Read the first failing subtest's schema, path or stream and the instance path in the exception.
+The second command checks SSE frames against the status schemas and the resumed translation stream against history. The third checks the [interactive task fixtures](trace.md#follow-an-interactive-task). Read the first failing subtest's schema, path or stream and the instance path in the exception.
 
 | Symptom | Where to look |
 | --- | --- |
@@ -70,9 +71,23 @@ The second command should run one test. Read the first failing subtest's schema,
 | Document or HTTP example failure | Check the referenced schema, response code, outer and nested task IDs, and that history `count` equals the page length. |
 | SSE failure | Check the final blank line, control frames without IDs, status IDs matching `data.event_id` and the [terminal event comparison](trace.md#recover-after-a-disconnect). |
 | Rejected work or status record | Compare the submission and work definitions. Check the reserved work ID, object result, and required cell and attempt IDs when Cell metadata is present. |
+| Interaction failure | Check the flag and descriptor together, validate the named action's input schema and compare the task, question and interaction IDs. Check the revision before and after rejected feedback. |
 | Usage or observation failure | Resolve usage from the Gateway document. Check the 100-observation limit, Cell's 64-event bound and the allowed inference decisions and reason codes. |
 
 If a clean checkout fails, stop before deploying or changing the schema to accept the sample. Report the commit, test name, schema path and a minimal synthetic input to the [owning component](index.md#choose-a-deployment-profile). Keep real payloads and credentials out of reports.
+
+## Check an interactive service
+
+The offline suite validates message shapes and the [translation trace](trace.md#follow-an-interactive-task). To check runtime behavior, use a test registration advertising `relayna.interactions.v1` and fresh synthetic tasks. The pinned echo stack makes no such guarantee. Save the task's event cursor before each probe so a fast worker cannot hide feedback behind a later status.
+
+| Probe | Expected evidence |
+| --- | --- |
+| Send the same interaction through both authorized Gateway paths. Retry once more after sealing. | All three `202` receipts agree, including the offset. History shows one decision for that ID. |
+| Change the input on a retained ID, then try a new ID after the seal. | Both requests return `409`. Neither changes the task. |
+| Omit `question_id` on an answer or send a string for `approved`. | The service returns `422` before durable receipt. |
+| Submit well-formed answers with an expired or mismatched question or stale revision while intake is open. | For each received interaction, replay shows `rejected` feedback at the unchanged revision. The current question remains undecided. |
+| Reuse an interaction ID on a different authorized task. Try a registration without a grant. | The second task has its own decision. The unauthorized request is denied on both Gateway paths. |
+| Race an interaction with completion and resume SSE from the saved cursor. | A received action has feedback before the terminal event. If the seal wins, a new action conflicts. The SSE status sequence matches retained history after that cursor. |
 
 ## Run the repository checks
 

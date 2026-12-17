@@ -51,6 +51,27 @@
       },
       "unevaluatedProperties": false
     },
+    "interactiveTaskSubmission": {
+      "title": "Interactive task submission",
+      "$ref": "#/$defs/submitTask",
+      "properties": { "payload": { "$ref": "interaction.schema.json#/$defs/lineage" } },
+      "examples": [
+        {
+          "task_id": "translate-1",
+          "payload": { "text": "The bank is close.", "language": "French" }
+        },
+        {
+          "task_id": "translate-2",
+          "payload": {
+            "text": "The bank is close.",
+            "language": "Spanish",
+            "parent_task_id": "translate-1",
+            "parent_service": "translation",
+            "parent_revision": 1
+          }
+        }
+      ]
+    },
     "spooltailWorkRecord": {
       "title": "Spooltail Work Record",
       "$ref": "#",
