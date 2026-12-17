@@ -5,8 +5,15 @@ info:
   description: |
     Use the registered service ID for discovery and task access. Gateway
     authenticates the caller and checks the registration grant on each route.
-    Pass through the optional relayna.conversation.v1 descriptor and actions
-    on these same routes. Coordinator sessions and turns stay outside Gateway.
+    Both route families require access.relayna_tasks, an explicit service grant,
+    route, provider and method permission. SSE also requires allow_streaming.
+    Discovery forwards SDK profiles unchanged. Only conversational registrations
+    enable relayna_conversation, requiring expected_revision on every interaction
+    and enabling revision usage. Validate actions and cancellation with discovery.
+    Preserve the entire service~id in SDK requests and responses. Existing local
+    IDs remain usable on registered paths. The SDK can return a detail problem
+    while Gateway errors use error.code, error.message and error.request_id.
+    Coordinator sessions and turns stay outside Gateway.
 servers:
   - url: /
 security:
@@ -25,6 +32,234 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /services/{service}/tasks:
+    post:
+      operationId: registeredSubmit
+      parameters:
+        - $ref: '#/components/parameters/Service'
+      requestBody:
+        $ref: 'openapi.yaml#/paths/~1tasks/post/requestBody'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /services/{service}/status/{task_id}:
+    get:
+      operationId: registeredStatus
+      parameters:
+        - $ref: '#/components/parameters/Service'
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Latest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /services/{service}/history/{task_id}:
+    get:
+      operationId: registeredHistory
+      parameters:
+        - $ref: '#/components/parameters/Service'
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/After'
+      responses:
+        '200':
+          $ref: '#/components/responses/History'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '410':
+          $ref: 'openapi.yaml#/paths/~1history~1{task_id}/get/responses/410'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /services/{service}/events/{task_id}:
+    get:
+      operationId: registeredEvents
+      parameters:
+        - $ref: '#/components/parameters/Service'
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/LastEvent'
+      responses:
+        '200':
+          $ref: 'openapi.yaml#/paths/~1events~1{task_id}/get/responses/200'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /services/{service}/tasks/{task_id}/cancel:
+    post:
+      operationId: registeredCancel
+      description: Request graceful cancellation only when advertised. Read status after acceptance.
+      parameters:
+        - $ref: '#/components/parameters/Service'
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /v1/tasks:
+    post:
+      operationId: globalSubmit
+      description: |
+        Supply only the service query parameter. The task_id prefix must match
+        this registration. The optional body service asserts the SDK service.
+      parameters:
+        - $ref: '#/components/parameters/RegistrationQuery'
+      requestBody:
+        $ref: '#/components/requestBodies/QualifiedSubmission'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/BadSubmission'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /v1/tasks/{task_id}:
+    get:
+      operationId: globalStatus
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      responses:
+        '200':
+          $ref: '#/components/responses/Latest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /v1/tasks/{task_id}/history:
+    get:
+      operationId: globalHistory
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+        - $ref: '#/components/parameters/After'
+      responses:
+        '200':
+          $ref: '#/components/responses/History'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '410':
+          $ref: 'openapi.yaml#/paths/~1history~1{task_id}/get/responses/410'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /v1/tasks/{task_id}/events:
+    get:
+      operationId: globalEvents
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+        - $ref: '#/components/parameters/LastEvent'
+      responses:
+        '200':
+          $ref: 'openapi.yaml#/paths/~1events~1{task_id}/get/responses/200'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /v1/tasks/{task_id}/cancel:
+    post:
+      operationId: globalCancel
+      description: Request graceful cancellation only when advertised. Read status after acceptance.
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/ProxyError'
+  /v1/tasks/{task_id}/usage:
+    get:
+      operationId: globalUsage
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      responses:
+        '200':
+          description: Same registration-scoped Gateway ledger, including the full qualified ID.
+          content:
+            application/json:
+              schema: {$ref: 'schemas/task-usage.schema.json'}
+              example:
+                service: review
+                task_id: review~doc~1
+                request_count: 0
+                input_tokens: 0
+                output_tokens: 0
+                total_tokens: 0
+                estimated_cost_usd: null
+                observations: []
+                truncated: false
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        default:
+          $ref: '#/components/responses/ProxyError'
   /services/{service}/tasks/{task_id}/interactions:
     parameters:
       - $ref: '#/components/parameters/Service'
@@ -51,6 +286,8 @@ paths:
           $ref: '#/components/responses/InteractionConflict'
         '422':
           $ref: '#/components/responses/InvalidInteraction'
+        default:
+          $ref: '#/components/responses/ProxyError'
   /v1/tasks/{service}~{id}/interactions:
     parameters:
       - $ref: '#/components/parameters/Service'
@@ -63,12 +300,14 @@ paths:
     post:
       operationId: submitTaskInteractionByHandle
       summary: Submit an interaction by Gateway task handle
-      description: Uses the same authorization, task scope and deduplication as the registered route.
+      description: |
+        Uses the same authorization, task scope and deduplication as the registered
+        route. The receipt echoes the entire qualified ID, including the prefix.
       requestBody:
         $ref: '#/components/requestBodies/Interaction'
       responses:
         '202':
-          $ref: '#/components/responses/InteractionReceived'
+          $ref: '#/components/responses/QualifiedInteractionReceived'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -79,6 +318,8 @@ paths:
           $ref: '#/components/responses/InteractionConflict'
         '422':
           $ref: '#/components/responses/InvalidInteraction'
+        default:
+          $ref: '#/components/responses/ProxyError'
   /services/{service}/tasks/{task_id}/revisions/usage:
     parameters:
       - $ref: '#/components/parameters/Service'
@@ -198,7 +439,38 @@ components:
       required: true
       description: Gateway service registration ID.
       schema: {type: string, minLength: 1}
+    RegistrationQuery:
+      name: service
+      in: query
+      required: true
+      schema: {type: string, maxLength: 64, pattern: '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'}
+    TaskId:
+      name: task_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    Handle:
+      name: task_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/QualifiedId'}
+    After:
+      name: after
+      in: query
+      description: Exclusive status cursor.
+      schema: {$ref: 'schemas/status-event.schema.json#/$defs/eventId'}
+    LastEvent:
+      name: Last-Event-ID
+      in: header
+      description: Resume strictly after this status cursor.
+      schema: {$ref: 'schemas/status-event.schema.json#/$defs/eventId'}
   requestBodies:
+    QualifiedSubmission:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/QualifiedSubmission'}
+          example: {task_id: review~doc~1, payload: {text: Solar energy}}
     Interaction:
       description: For conversational services also apply the SDK ConversationInteraction schema.
       required: true
@@ -213,6 +485,50 @@ components:
             expected_revision: 0
             input: {answer: Financial institution}
   responses:
+    Accepted:
+      description: Durable task or cancellation receipt. Check status for the outcome.
+      content:
+        application/json:
+          schema: {$ref: 'schemas/sdk-http.schema.json#/$defs/accepted'}
+          example: {task_id: review~doc~1}
+    Latest:
+      description: Latest retained SDK event, including the result when available.
+      content:
+        application/json:
+          schema: {$ref: 'schemas/sdk-http.schema.json#/$defs/latest'}
+    History:
+      description: At most 64 SDK events after the supplied cursor in append order.
+      content:
+        application/json:
+          schema: {$ref: 'schemas/sdk-http.schema.json#/$defs/history'}
+    BadSubmission:
+      description: Missing or invalid registration query, invalid JSON or mismatched qualified task ID.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/GatewayError'}
+          example:
+            error:
+              code: invalid_task_submission
+              message: Supply a JSON task with an ID qualified by the selected service.
+              request_id: request-12
+    Conflict:
+      description: Task ID used with different input, or cancellation requested after termination.
+      content:
+        application/json:
+          schema: {$ref: 'schemas/sdk-http.schema.json#/$defs/problem'}
+    Invalid:
+      description: SDK rejected the submission or payload.
+      content:
+        application/json:
+          schema: {$ref: 'schemas/sdk-http.schema.json#/$defs/validationProblem'}
+    ProxyError:
+      description: |
+        Includes size limits (413), rate limits (429), upstream errors (502),
+        unavailable services (503) and timeouts (504). Check status before
+        retrying uncertain writes with their original IDs and bodies.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TaskError'}
     RevisionUsage:
       description: |
         One entry per measured content revision in ascending order. Omit snapshots
@@ -228,6 +544,12 @@ components:
             revisions:
               - {content_revision: 2, latency_ms: 812, input_tokens: 30, output_tokens: 5, estimated_cost_usd: 0.00002, model: example-model, reused_segments: 0}
               - {content_revision: 3, latency_ms: 2, reused_segments: 1}
+    QualifiedInteractionReceived:
+      description: Durable interaction receipt scoped to the entire Gateway task handle.
+      content:
+        application/json:
+          schema: {$ref: 'schemas/interaction.schema.json#/$defs/receipt'}
+          example: {task_id: translate~translate-1, interaction_id: answer-2, status: received, offset: 8}
     InteractionReceived:
       description: Durable receipt. An identical retry returns the original receipt. Follow status for worker feedback.
       content:
@@ -237,15 +559,54 @@ components:
           example: {task_id: translate-1, interaction_id: answer-2, status: received, offset: 8}
     Unauthenticated:
       description: Gateway authentication is required.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TaskError'}
     Forbidden:
-      description: The authenticated caller lacks the explicit task registration grant.
+      description: Registration grant, operation permission or interaction authorization denied.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TaskError'}
     TaskNotFound:
-      description: Unknown registration or task.
+      description: Unknown registration, disabled route, unknown task or no retained status.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TaskError'}
     InteractionConflict:
       description: Interaction ID reused with different content or new interaction after sealing.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TaskError'}
     InvalidInteraction:
       description: Invalid interaction request, action or input.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TaskError'}
   schemas:
+    QualifiedId:
+      description: Full registration~local_id including any additional tildes, at most 256 characters in total.
+      $ref: 'schemas/task-envelope.schema.json#/$defs/newHttpTaskId'
+      pattern: '^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?~[A-Za-z0-9]'
+    QualifiedSubmission:
+      $ref: 'schemas/task-envelope.schema.json#/$defs/submitTask'
+      properties:
+        task_id: {$ref: '#/components/schemas/QualifiedId'}
+    GatewayError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            request_id: {type: string}
+            retry_after_seconds: {type: integer, minimum: 0}
+    TaskError:
+      anyOf:
+        - $ref: '#/components/schemas/GatewayError'
+        - $ref: 'schemas/sdk-http.schema.json#/$defs/validationProblem'
     TaskRevisionUsage:
       type: object
       required: [task_id, history_truncated, revisions]

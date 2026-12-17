@@ -7,7 +7,9 @@ info:
     belong to Deploy and may evolve independently of the SDK and Gateway.
     Persist the random UUID session across reloads. It grants access to that
     owner's records. Reject cross-session reads, turns and parent references.
-    Continue to use the existing task history, interaction and cancel routes.
+    Use the same task routes for standard, interactive and conversational
+    services on either backend. Only use advertised controls. The server owns
+    Gateway credentials and validates the selected registration and payload.
 security:
   - DemoSession: []
 paths:
@@ -15,13 +17,18 @@ paths:
     get:
       operationId: listServices
       responses:
+        default:
+          $ref: '#/components/responses/Error'
         '200':
-          description: Reachable interactive registrations with optional conversation support.
+          description: Authorized reachable registrations. For portable services use
+            service_profile.mode and backend. Standard has a display-only
+            interaction form with empty actions. Legacy entries omit service_profile.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Catalog'}
               example:
                 planner_enabled: false
+                conversation_enabled: true
                 workflows_enabled: true
                 services:
                   - id: search
@@ -78,10 +85,64 @@ paths:
                       revisions: true
                       side_effects: read_only
                       output: text
+                  - id: report
+                    service_profile:
+                      version: '1.0'
+                      mode: standard
+                      backend: spooltail
+                      title: Prepare report
+                      description: &reportDescription Format the supplied material as a report with a title. No document is stored or sent.
+                      input_schema: &reportInput
+                        type: object
+                        additionalProperties: false
+                        required: [text]
+                        properties:
+                          text: {type: string, minLength: 1, maxLength: 20000, title: Material}
+                          title: {type: string, minLength: 1, maxLength: 120, title: Title, default: Research brief}
+                      output: text
+                      side_effects: read_only
+                      cancellation: true
+                    interaction:
+                      version: '1.0'
+                      title: Prepare report
+                      description: *reportDescription
+                      input_schema: *reportInput
+                      actions: []
+                  - id: review
+                    service_profile:
+                      version: '1.0'
+                      mode: interactive
+                      backend: spooltail
+                      title: Review text
+                      description: Release the original text only after explicit approval.
+                      input_schema: &reviewInput
+                        type: object
+                        additionalProperties: false
+                        required: [text]
+                        properties:
+                          text: {type: string, title: Text, minLength: 1, maxLength: 20000}
+                      output: text
+                      side_effects: read_only
+                      cancellation: true
+                    interaction:
+                      version: '1.0'
+                      title: Review text
+                      description: Release the original text only after explicit approval.
+                      input_schema: *reviewInput
+                      actions:
+                        - name: approve
+                          title: Approve
+                          input_schema:
+                            type: object
+                            additionalProperties: false
+                            required: [approved]
+                            properties: {approved: {type: boolean, title: Approved}}
   /api/conversations:
     get:
       operationId: listConversations
       responses:
+        default:
+          $ref: '#/components/responses/Error'
         '200':
           description: This owner's conversations, newest first.
           content:
@@ -99,6 +160,8 @@ paths:
             schema: {$ref: '#/components/schemas/CreateConversation'}
             example: {conversation_id: 2c303748-fce8-4475-987c-77073edb8516, title: Solar energy}
       responses:
+        default:
+          $ref: '#/components/responses/Error'
         '200':
           description: Created or already present for this owner. Retry with the same conversation ID.
           content:
@@ -112,6 +175,8 @@ paths:
       operationId: getConversation
       description: Recover the latest detail on reload or when streaming is unavailable. Reads never advance the plan or reset idle expiry.
       responses:
+        default:
+          $ref: '#/components/responses/Error'
         '200':
           description: Ordered durable timeline and current controls.
           content:
@@ -138,6 +203,8 @@ paths:
         initial detail and each subsequent change. Reconnect for current
         state. There is no conversation replay cursor or task status frame.
       responses:
+        default:
+          $ref: '#/components/responses/Error'
         '200':
           description: UTF-8 SSE. Each default message contains one Conversation as JSON.
           content:
@@ -198,6 +265,8 @@ paths:
                   parent_task_id: translate-3
                   content_revision: 1
       responses:
+        default:
+          $ref: '#/components/responses/Error'
         '200':
           description: Current conversation detail. Check linked tasks for outcomes.
           content:
@@ -217,6 +286,19 @@ paths:
         '422':
           description: Invalid turn, graph, service, dependency or payload.
   /api/tasks:
+    get:
+      operationId: listTasks
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+        '200':
+          description: Up to 100 accepted tasks for this session, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskList'}
+              example:
+                tasks:
+                  - {task_id: review~doc~1, service: review, parent_task_id: null, created_at: '2026-12-01T10:00:00Z'}
     post:
       operationId: startTask
       description: |
@@ -234,18 +316,91 @@ paths:
               parent_task_id: translate-3
               content_revision: 2
       responses:
+        default:
+          $ref: '#/components/responses/Error'
         '202':
           description: Task accepted. Read history for completion.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/TaskLink'}
               example: {task_id: translate-4, service: translate}
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /api/tasks/{id}/history:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      operationId: readTaskHistory
+      parameters:
+        - name: after
+          in: query
+          description: Last processed task event ID, exclusive.
+          schema: {$ref: '../v1.0/schemas/status-event.schema.json#/$defs/eventId', maxLength: 512}
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+        '200':
+          $ref: '../v1.0/openapi.yaml#/paths/~1history~1{task_id}/get/responses/200'
+        '410':
+          description: Cursor expired. Mark the timeline incomplete and restart without after.
+          content:
+            application/json:
+              schema: {$ref: '../v1.0/schemas/sdk-http.schema.json#/$defs/problem'}
+              example: {detail: History cursor expired}
+  /api/tasks/{id}/interactions:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      operationId: interactWithTask
+      description: |
+        Explicit advertised actions only for questions, approvals, messages,
+        restore and Finish. Include the current revision for every portable or
+        conversational action (PortableInstruction). A planner prompt may
+        select an eligible custom action only. Portable non-conversational tasks require explicit input.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Instruction'}
+            example:
+              interaction_id: a445ca24-1144-4ce0-9682-92f7a7dab728
+              action: approve
+              question_id: q-release
+              expected_revision: 0
+              input: {approved: true}
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+        '202':
+          description: Durable receipt. Check history for feedback before using the outcome.
+          content:
+            application/json:
+              schema: {$ref: '../v1.0/schemas/interaction.schema.json#/$defs/receipt'}
+              example: {task_id: review~doc~1, interaction_id: a445ca24-1144-4ce0-9682-92f7a7dab728, status: received, offset: 1}
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /api/tasks/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      operationId: cancelTask
+      description: No body. For a portable service require service_profile.cancellation.
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+        '202':
+          $ref: '../v1.0/openapi.yaml#/paths/~1tasks~1{task_id}~1cancel/post/responses/202'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /api/tasks/{id}/events:
     parameters:
-      - name: id
-        in: path
-        required: true
-        schema: {type: string, minLength: 1}
+      - $ref: '#/components/parameters/TaskId'
     get:
       operationId: streamTask
       description: |
@@ -257,6 +412,8 @@ paths:
           in: header
           schema: {$ref: '../v1.0/schemas/status-event.schema.json#/$defs/eventId'}
       responses:
+        default:
+          $ref: '#/components/responses/Error'
         '200':
           $ref: '../v1.0/openapi.yaml#/paths/~1events~1{task_id}/get/responses/200'
 components:
@@ -265,7 +422,34 @@ components:
       type: apiKey
       in: header
       name: X-Demo-Session
+  responses:
+    Error:
+      description: |
+        Missing session (401), origin or access denied (403), unowned or absent
+        record or disabled feature (404), request too large (413), invalid fields
+        or cursor (422), busy (429), bad upstream response (502) or unavailable
+        Gateway (503). Retry uncertain writes with the same UUID and body.
+      content:
+        application/json:
+          schema: {$ref: '../v1.0/schemas/sdk-http.schema.json#/$defs/validationProblem'}
+    Invalid:
+      description: Unsupported control, unavailable action or invalid request fields.
+      content:
+        application/json:
+          schema: {$ref: '../v1.0/schemas/sdk-http.schema.json#/$defs/validationProblem'}
+          example: {detail: Choose an advertised action}
+    Conflict:
+      description: Changed retry, stale control or question, unavailable snapshot, sealed intake or terminal task.
+      content:
+        application/json:
+          schema: {$ref: '../v1.0/schemas/sdk-http.schema.json#/$defs/problem'}
   parameters:
+    TaskId:
+      name: id
+      in: path
+      required: true
+      description: Full task ID returned to the owning session.
+      schema: {type: string, minLength: 1}
     ConversationId:
       name: id
       in: path
@@ -276,6 +460,7 @@ components:
       type: object
       required: [services, planner_enabled]
       properties:
+        conversation_enabled: {type: boolean}
         planner_enabled: {type: boolean}
         workflows_enabled: {type: boolean, default: false}
         services:
@@ -285,10 +470,16 @@ components:
             required: [id, interaction]
             properties:
               id: {type: string, minLength: 1}
+              service_profile: {$ref: '../v1.0/schemas/service-profile.schema.json'}
               interaction: {$ref: '../v1.0/schemas/interaction.schema.json#/$defs/capability'}
               conversation: {$ref: '../v1.0/schemas/conversation.schema.json#/$defs/capability'}
-            if: {required: [conversation]}
-            then: {$ref: '../v1.0/schemas/conversation.schema.json#/$defs/descriptors'}
+            allOf:
+              - if: {required: [conversation]}
+                then: {$ref: '../v1.0/schemas/conversation.schema.json#/$defs/descriptors'}
+              - if: {required: [service_profile]}
+                then:
+                  $ref: '../v1.0/schemas/service-profile.schema.json#/$defs/descriptors'
+                  properties: {feature_flags: false}
     CreateConversation:
       type: object
       required: [conversation_id]
@@ -344,6 +535,34 @@ components:
       properties:
         task_id: {type: string, minLength: 1}
         service: {type: string, minLength: 1}
+    TaskList:
+      type: object
+      required: [tasks]
+      properties:
+        tasks:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/TaskLink'
+            properties:
+              parent_task_id: {type: [string, 'null']}
+              created_at: {type: string, format: date-time}
+    PortableInstruction:
+      $ref: '#/components/schemas/Instruction'
+      required: [expected_revision]
+    Instruction:
+      type: object
+      required: [interaction_id]
+      properties:
+        interaction_id: {type: string, format: uuid}
+      oneOf:
+        - $ref: '../v1.0/schemas/interaction.schema.json#/$defs/request'
+        - required: [prompt]
+          properties:
+            interaction_id: {type: string, format: uuid}
+            prompt: {type: string, minLength: 1, maxLength: 2500}
+            expected_revision: {type: integer, minimum: 0}
+          additionalProperties: false
     TaskStart:
       type: object
       required: [turn_id]

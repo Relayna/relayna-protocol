@@ -71,12 +71,38 @@ The second command checks SSE frames against the status schemas and the resumed 
 | Document or HTTP example failure | Check the referenced schema, response code, outer and nested task IDs, and that history `count` equals the page length. |
 | SSE failure | Check the final blank line, control frames without IDs, status IDs matching `data.event_id` and the [terminal event comparison](trace.md#recover-after-a-disconnect). |
 | Rejected work or status record | Compare the submission and work definitions. Check the reserved work ID, object result, and required cell and attempt IDs when Cell metadata is present. |
+| Portable discovery or routing failure | Run with `-k PortableServiceTests`. Compare [both backends and all three modes](portable-services.md#choose-a-mode), profile and flag pairs, form equality and the full qualified ID on both Gateway paths. |
 | Interaction failure | Check the flag and descriptor together, validate the named action's input schema and compare the task, question and interaction IDs. Check the revision before and after rejected feedback. |
 | Conversation failure | Check both capability pairs. [Follow the restore](trace.md#restore-a-published-translation) and compare the command precondition, content number and replay cursor separately. Use `-k ConversationTests` for these fixtures. |
 | Coordinator preview failure | Use `-k CoordinatorPreviewTests`. Check the session header, UUIDs, mutually exclusive turn types, dependencies and node generations. |
 | Usage or observation failure | Resolve usage from the Gateway document. Check the 100-observation limit, Cell's 64-event bound and the allowed inference decisions and reason codes. |
 
 If a clean checkout fails, stop before deploying or changing the schema to accept the sample. Report the commit, test name, schema path and a minimal synthetic input to the [owning component](index.md#choose-a-deployment-profile). Keep real payloads and credentials out of reports.
+
+## Check portable discovery
+
+Run `python -m unittest discover -s tests -p 'test_contracts.py' -k PortableServiceTests` for the [six mode and backend cases](portable-services.md#choose-a-mode). To check a deployment, save the public JSON bodies from SDK discovery and coordinator discovery as `capabilities.json` and `catalog.json` outside the checkout. Use sanitized responses without headers, credentials or private input. In the validation environment run this from the Protocol root with the two file paths.
+
+```sh
+PYTHONPATH=tests python - /path/to/capabilities.json /path/to/catalog.json <<'PY'
+import json
+import sys
+from pathlib import Path
+from test_contracts import PREVIEW_URI, check, check_portable_forms
+
+caps, catalog = (json.loads(Path(path).read_text()) for path in sys.argv[1:])
+check(caps, "schemas/service-capability.schema.json")
+check_portable_forms(caps)
+check(catalog, "#/components/schemas/Catalog", PREVIEW_URI)
+for item in catalog["services"]:
+    if "service_profile" in item:
+        check_portable_forms(item)
+        profile = item["service_profile"]
+        print(item["id"], profile["mode"], profile["backend"])
+PY
+```
+
+The extra form checks compare title and input schema and check required names, unique actions, bounds, enum values and defaults. Compare the selected registration's profile to the SDK response. Verify cancellation, interaction denial, worker feedback and exclusive replay with the [runtime probes](portable-services.md#verify-the-six-cases). Keep the live preview on Spooltail and use separate disposable state for RabbitMQ with Redis.
 
 ## Check an interactive service
 

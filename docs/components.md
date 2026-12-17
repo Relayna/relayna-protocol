@@ -26,13 +26,16 @@ Read `GET /relayna/capabilities` from the SDK or use the authorized Gateway regi
 
 | Feature flag | Enabled behavior |
 | --- | --- |
+| `relayna.service.v1` | Validate the [portable service profile](portable-services.md) and require its backend to match `topology_kind`. |
+| `relayna.task_history.v1` | Task history and exclusive event replay on either portable backend. |
+| `relayna.cancel.v1` | Graceful cancellation when the portable profile also declares `cancellation: true`. |
 | `spooltail.task_history.v1` | Task-scoped history at `GET /history/{task_id}`. The older query-based `GET /history` has a separate contract. |
 | `spooltail.cancel.v1` | Durable cancellation intent. Only enable with a broker that supports atomic settlement as `cancelled`. |
 | `spooltail.broker.v1` | Broker-wide counters at the SDK's `GET /relayna/broker`. The version can be absent. |
 | `relayna.interactions.v1` | The top-level `interaction` descriptor has version `"1.0"`. Send [task actions](trace.md#follow-an-interactive-task) to `POST /tasks/{task_id}/interactions` and follow worker feedback through status replay. |
 | `relayna.conversation.v1` | Requires the interactive profile plus `conversation.version: "1.0"`. Use the existing interaction route for advertised messages and restores. [Trace published content](trace.md#restore-a-published-translation) through history and SSE. |
 
-When discovery fails, check registration and access before proceeding. If an optional flag is absent, skip that operation. An older client can still use the supported submission and read routes. Existing RabbitMQ, Redis and alias behavior lies outside this Spooltail profile.
+When discovery fails, check registration and access before proceeding. If an optional flag is absent, skip that operation. An older client can still use the supported submission and read routes. Legacy RabbitMQ, Redis and alias contracts remain independent. A backend name alone cannot establish portable support.
 
 ## Review a proposed change
 

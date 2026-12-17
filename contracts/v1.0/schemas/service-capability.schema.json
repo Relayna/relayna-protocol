@@ -5,7 +5,7 @@
   "required": ["relayna_version", "topology_kind", "alias_config_summary", "supported_routes", "feature_flags", "service_metadata"],
   "properties": {
     "relayna_version": { "type": "string", "minLength": 1 },
-    "topology_kind": { "const": "spooltail" },
+    "topology_kind": { "enum": ["spooltail", "rabbitmq_redis"] },
     "alias_config_summary": {
       "type": "object",
       "required": ["aliasing_enabled", "payload_aliases", "http_aliases"],
@@ -19,8 +19,9 @@
     "feature_flags": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "spooltail.task_history.v1 advertises task replay, spooltail.cancel.v1 cancellation, spooltail.broker.v1 broker observations, relayna.interactions.v1 interactive tasks and relayna.conversation.v1 conversational services."
+      "description": "relayna.service.v1 selects service_profile with relayna.task_history.v1 and optional relayna.cancel.v1. spooltail.task_history.v1 advertises task replay, spooltail.cancel.v1 cancellation, spooltail.broker.v1 broker observations, relayna.interactions.v1 interactive tasks and relayna.conversation.v1 conversational services."
     },
+    "service_profile": { "$ref": "service-profile.schema.json" },
     "interaction": { "$ref": "interaction.schema.json#/$defs/capability" },
     "conversation": { "$ref": "conversation.schema.json#/$defs/capability" },
     "service_metadata": {
@@ -35,6 +36,11 @@
     }
   },
   "allOf": [
+    {
+      "if": { "properties": { "feature_flags": { "contains": { "const": "relayna.service.v1" } } } },
+      "then": { "$ref": "service-profile.schema.json#/$defs/discovery" },
+      "else": { "properties": { "service_profile": false, "topology_kind": { "const": "spooltail" } } }
+    },
     {
       "if": {
         "properties": { "feature_flags": { "contains": { "const": "relayna.interactions.v1" } } }

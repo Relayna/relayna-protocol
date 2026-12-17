@@ -41,6 +41,7 @@ markdown_extensions:
 nav:
   - Profiles and ownership: index.md
   - Work with v1.0:
+      - Portable services: portable-services.md
       - Trace a task: trace.md
       - Validate the fixtures: validation.md
       - Check compatibility: components.md
