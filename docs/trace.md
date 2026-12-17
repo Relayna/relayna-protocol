@@ -120,6 +120,8 @@ At `draft-f`, send this request to `POST /services/translate/tasks/translate-3/i
 
 Here the two numbers happen to coincide. At `draft-h`, finishing requires `expected_revision: 2` even though the displayed content is revision 3. Resume with `Last-Event-ID: draft-h` to get the last two status frames in the SSE example. Run the [offline checks](validation.md#isolate-a-failure) with `-k ConversationTests`.
 
+Compare `meta.revision_usage` in history with `GET /v1/tasks/translate~translate-3/revisions/usage` on an enabled Gateway. Draft 1 has no measurements. Draft 2 took 812 ms with 30 input and 5 output tokens. Restoring draft 1 took 2 ms and reused one segment. Both `draft-h` and `done-j` report that same measurement for version 3. Expect **two** rows, numbered 2 and 3. Leave the restore's unknown cost blank. Keep this estimate separate from the request ledger below.
+
 ## Correlate execution and usage
 
 - **Studio** reads the SDK timeline. Compare the task and event IDs before comparing results. A missing attempt ID is valid on some historical events.

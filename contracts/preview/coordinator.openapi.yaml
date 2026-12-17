@@ -22,6 +22,7 @@ paths:
               schema: {$ref: '#/components/schemas/Catalog'}
               example:
                 planner_enabled: false
+                workflows_enabled: true
                 services:
                   - id: search
                     interaction:
@@ -46,6 +47,37 @@ paths:
                       revisions: false
                       side_effects: read_only
                       output: sources
+                  - id: summarize
+                    interaction:
+                      version: '1.0'
+                      title: Summary
+                      description: Summarize text as a list of bullets.
+                      input_schema:
+                        type: object
+                        required: [text]
+                        additionalProperties: false
+                        properties:
+                          text: {type: string, minLength: 1, maxLength: 20000}
+                          bullets: {type: integer, minimum: 1, maximum: 20, default: 3}
+                      actions:
+                        - name: message
+                          title: Ask or edit
+                          input_schema:
+                            type: object
+                            required: [text]
+                            additionalProperties: false
+                            properties: {text: {type: string, minLength: 1, maxLength: 4096}}
+                        - name: finish
+                          title: Finish
+                          input_schema: {type: object, additionalProperties: false}
+                    conversation:
+                      version: '1.0'
+                      natural_language: true
+                      strategy: live
+                      streaming: true
+                      revisions: true
+                      side_effects: read_only
+                      output: text
   /api/conversations:
     get:
       operationId: listConversations
@@ -78,7 +110,7 @@ paths:
       - $ref: '#/components/parameters/ConversationId'
     get:
       operationId: getConversation
-      description: Poll about once per second while busy or a task is active. Reads never advance the plan.
+      description: Recover the latest detail on reload or when streaming is unavailable. Reads never advance the plan or reset idle expiry.
       responses:
         '200':
           description: Ordered durable timeline and current controls.
@@ -95,14 +127,40 @@ paths:
                 active_task_id: null
                 review_required: true
                 busy: false
+  /api/conversations/{id}/events:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      operationId: streamConversation
+      summary: Subscribe to full conversation detail for this session
+      description: |
+        Send X-Demo-Session on every connection. Replace the view with the
+        initial detail and each subsequent change. Reconnect for current
+        state. There is no conversation replay cursor or task status frame.
+      responses:
+        '200':
+          description: UTF-8 SSE. Each default message contains one Conversation as JSON.
+          content:
+            text/event-stream:
+              schema: {type: string}
+              x-relayna-sse-events:
+                message:
+                  dataSchema: {$ref: '#/components/schemas/Conversation'}
+              example: |+
+                data: {"conversation_id":"2c303748-fce8-4475-987c-77073edb8516","title":"Energy","messages":[{"role":"user","text":"Start workflow"},{"role":"assistant","text":"Solar","service":"search","task_id":"solar-1"},{"role":"assistant","text":"Wind","service":"search","task_id":"wind-1"},{"role":"assistant","text":"Summary","service":"summarize","task_id":"summary-1"}],"active_task_id":"summary-1","review_required":false,"busy":false,"expired":false,"workflow":{"status":"running","nodes":[{"id":"solar","service":"search","payload":{"query":"solar energy"},"depends_on":[],"generation":1,"task_id":"solar-1","status":"completed"},{"id":"wind","service":"search","payload":{"query":"wind energy"},"depends_on":[],"generation":1,"task_id":"wind-1","status":"completed"},{"id":"summary","service":"summarize","payload":{"bullets":3},"depends_on":["solar","wind"],"generation":1,"task_id":"summary-1","status":"running"}]}}
+
+                data: {"conversation_id":"2c303748-fce8-4475-987c-77073edb8516","title":"Energy","messages":[{"role":"user","text":"Start workflow"},{"role":"assistant","text":"Solar","service":"search","task_id":"solar-1"},{"role":"assistant","text":"Wind","service":"search","task_id":"wind-1"},{"role":"assistant","text":"Summary","service":"summarize","task_id":"summary-1"},{"role":"user","text":"Rerun solar"},{"role":"assistant","text":"Solar","service":"search","task_id":"solar-2"}],"active_task_id":"solar-2","review_required":false,"busy":true,"expired":false,"workflow":{"status":"running","nodes":[{"id":"solar","service":"search","payload":{"query":"rooftop solar"},"depends_on":[],"generation":2,"task_id":"solar-2","status":"running"},{"id":"wind","service":"search","payload":{"query":"wind energy"},"depends_on":[],"generation":1,"task_id":"wind-1","status":"completed"},{"id":"summary","service":"summarize","payload":{"bullets":3},"depends_on":["solar","wind"],"generation":2,"status":"pending"}]}}
+
   /api/conversations/{id}/messages:
     parameters:
       - $ref: '#/components/parameters/ConversationId'
     post:
       operationId: submitTurn
       description: |
-        Send one text, explicit review decision or structured task. Retry
-        an identical turn safely. Only offer continue and stop at review.
+        Send exactly one text, explicit decision, structured task, workflow or
+        rerun. Retry an identical turn safely. Only offer continue and stop at
+        review. Resume an expired conversation explicitly. Cancellation is
+        still available during expiry. Require workflows_enabled for graphs.
         The server persists and runs subsequent steps. Approval and finish
         require explicit task controls even after continue.
       requestBody:
@@ -115,6 +173,23 @@ paths:
                 value: {turn_id: 8f93bfef-4e24-47ee-83e2-42c85843792f, text: Search for solar energy and let me review the sources.}
               decision:
                 value: {turn_id: aa24f9c9-4882-45ff-a121-010a8087499c, decision: continue}
+              workflow:
+                summary: Run two independent searches, then summarize both in three bullets
+                value:
+                  turn_id: e214efce-6888-493a-896b-dfc88e3d2212
+                  workflow:
+                    nodes:
+                      - {id: solar, service: search, payload: {query: solar energy}}
+                      - {id: wind, service: search, payload: {query: wind energy}}
+                      - {id: summary, service: summarize, payload: {bullets: 3}, depends_on: [solar, wind]}
+              rerun:
+                value:
+                  turn_id: 47b75893-807b-4646-aa04-a2e2c59c2169
+                  rerun: {node_id: solar, payload: {query: rooftop solar}}
+              cancel:
+                value: {turn_id: 63a970c7-5207-493d-a007-4f6c9ba36675, decision: cancel_workflow}
+              resume:
+                value: {turn_id: 71401a15-0175-4869-872f-5ca630cc4acd, decision: resume}
               structured:
                 value:
                   turn_id: b9a60af9-231b-4589-bf5e-10ddff550ebe
@@ -139,6 +214,8 @@ paths:
                 busy: true
         '409':
           description: Turn ID reused with a changed body or decision incompatible with current state.
+        '422':
+          description: Invalid turn, graph, service, dependency or payload.
   /api/tasks:
     post:
       operationId: startTask
@@ -200,6 +277,7 @@ components:
       required: [services, planner_enabled]
       properties:
         planner_enabled: {type: boolean}
+        workflows_enabled: {type: boolean, default: false}
         services:
           type: array
           items:
@@ -253,6 +331,10 @@ components:
                   properties: {role: {const: assistant}}
             active_task_id: {type: [string, 'null']}
             review_required: {type: boolean}
+            expired:
+              type: boolean
+              description: Scheduling and watching are suspended until an explicit resume.
+            workflow: {$ref: '#/components/schemas/Workflow'}
             busy:
               type: boolean
               description: The orchestrator has work in progress. Waiting for a user action alone is idle.
@@ -282,6 +364,77 @@ components:
         - required: [service, payload]
         - required: [prompt]
       additionalProperties: false
+    NodeId:
+      type: string
+      pattern: '^[A-Za-z][A-Za-z0-9_-]{0,47}$'
+      not: {pattern: '[^A-Za-z0-9_-]'}
+    WorkflowPayload:
+      type: object
+      description: Validate against the discovered service input schema after injecting parent text.
+      properties: {parent_task_id: false, parent_service: false, parent_revision: false}
+    Node:
+      type: object
+      required: [id, service, payload]
+      properties:
+        id: {$ref: '#/components/schemas/NodeId'}
+        service: {type: string, minLength: 1, description: Discovered read_only registration.}
+        payload: {$ref: '#/components/schemas/WorkflowPayload'}
+        depends_on:
+          type: array
+          items: {$ref: '#/components/schemas/NodeId'}
+          uniqueItems: true
+          maxItems: 11
+          default: []
+      if:
+        required: [depends_on]
+        properties: {depends_on: {minItems: 1}}
+      then:
+        properties:
+          payload: {properties: {text: false}}
+    WorkflowRequest:
+      type: object
+      required: [nodes]
+      additionalProperties: false
+      properties:
+        nodes:
+          description: Unique case-sensitive IDs. All dependencies must resolve within this acyclic graph.
+          type: array
+          minItems: 1
+          maxItems: 12
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Node'
+            unevaluatedProperties: false
+    Workflow:
+      type: object
+      required: [status, nodes]
+      properties:
+        status: {enum: [running, completed, failed, cancelled]}
+        nodes:
+          type: array
+          minItems: 1
+          maxItems: 12
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Node'
+            required: [depends_on, status, generation]
+            properties:
+              status: {enum: [pending, running, completed, failed, cancelled]}
+              generation: {type: integer, minimum: 1}
+              task_id: {type: string, minLength: 1, description: Omitted until this generation starts.}
+            allOf:
+              - if: {properties: {status: {const: pending}}}
+                then: {properties: {task_id: false}}
+              - if: {properties: {status: {enum: [running, completed]}}}
+                then: {required: [task_id]}
+    Rerun:
+      type: object
+      required: [node_id, payload]
+      additionalProperties: false
+      description: Replace one node's payload. Invalidate only that node and its transitive descendants.
+      properties:
+        node_id: {$ref: '#/components/schemas/NodeId'}
+        payload: {$ref: '#/components/schemas/WorkflowPayload'}
     Turn:
       oneOf:
         - type: object
@@ -289,10 +442,14 @@ components:
           properties:
             turn_id: {type: string, format: uuid}
             text: {type: string, minLength: 1, maxLength: 20000, pattern: '\S'}
-            decision: {enum: [continue, stop]}
+            decision: {enum: [continue, stop, cancel_workflow, resume]}
+            workflow: {$ref: '#/components/schemas/WorkflowRequest'}
+            rerun: {$ref: '#/components/schemas/Rerun'}
           oneOf:
             - required: [text]
             - required: [decision]
+            - required: [workflow]
+            - required: [rerun]
           additionalProperties: false
         - $ref: '#/components/schemas/TaskStart'
           required: [service, payload]

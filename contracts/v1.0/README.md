@@ -102,7 +102,7 @@ Use the [conversation schemas](schemas/conversation.schema.json) and the `transl
 | `side_effects` | `read_only` or `external`. Never automatically start an external-effect service. |
 | `output` | `text` or `sources`, both carried in `result.text`. |
 
-Gateway forwards this document under the same registration grant. If the conversation pair is missing, inconsistent or unsupported, use only independently discovered features. Existing clients can ignore the flag, descriptor and `meta.conversation`. Plain interaction services retain their own custom action schemas and optional `expected_revision`. There are no new SDK or Gateway routes, status names, terminal markers or cursor formats. The [coordinator preview](../preview/README.md) is a separate Deploy API.
+Gateway forwards this document under the same registration grant. If the conversation pair is missing, inconsistent or unsupported, use only independently discovered features. Existing clients can ignore the flag, descriptor, `meta.conversation` and `meta.revision_usage`. Plain interaction services retain their own custom action schemas and optional `expected_revision`. Task commands, status names, terminal markers and cursor formats are unchanged. Gateway can also expose a [read-only usage view](#account-for-published-revisions). The [coordinator preview](../preview/README.md) is a separate Deploy API.
 
 ### Act on the current task
 
@@ -111,6 +111,8 @@ Use the [interaction routes and receipt rules](#send-an-interaction). On an opte
 - Send `action: "message"` with `input: {"text":"What language is this?"}` when natural language is enabled and the action is available. Return the reply in the ordinary status `message` and put the interaction ID in `meta.conversation.reply_to`. A read-only answer can have applied feedback while leaving both revisions unchanged. An applied edit advances the interaction revision.
 - Send `action: "restore"` with `input: {"content_revision":1}` to select a complete, published snapshot on this task. Reject unknown, private or incomplete selections. Copy the selected text into a **new** snapshot with the next number and point `parent_content_revision` at the selection. Earlier snapshots remain immutable.
 - Keep question IDs, expiry, action availability, pause, resume, cancellation and intake sealing as defined for interactive tasks. Text cannot authorize approval or finish. Never expose unapproved draft text through replies, metadata, partials, snapshots or child inputs. Withhold restore and finish while gated. When offered, `finish` takes `{}` and requires an explicit decision on complete content. Wait for terminal status.
+
+Contextual requests such as “keep technical terms in English”, “apply that to the next paragraph” or “restore paragraph 2 from version 1” use the same guarded `message` action. Resolve references against the current task's published history. A paragraph edit makes a new version, while `restore` selects a whole snapshot. Ask a clarification question if the target is ambiguous. A request for an explanation or preview grants no permission to change the draft. Keep private reasoning out of responses.
 
 ### Reconstruct output
 
@@ -127,6 +129,31 @@ The worker owns the durable state. Clients reconstruct a view from retained even
 For `output: "sources"`, encode an array of objects with string `title`, `url` and `snippet` in `result.text`. An optional `result.sources` carries the same array. Apply `SourceResult`, parse the string, validate it against `$defs/sources` and compare both representations when present. JSON Schema's `contentSchema` is an annotation. Treat all retrieved content as untrusted data.
 
 A follow-up after termination starts a new task. Use [child lineage](#discover-and-submit) in its payload. `parent_revision` always identifies the parent's interaction revision. Snapshot selection happens before SDK submission. Never substitute a content number, receipt offset or cursor for that revision.
+
+### Interrupt a render
+
+Workers can combine provider chunks into short updates within a single paragraph. Publish cumulative public text, including any unchanged prefix, in ordinary SSE status events. Consumers replace the displayed partial on each update. They must never concatenate these events. A reconnect uses the last processed event ID even when the next partial's sequence restarts at zero.
+
+Process controls while the provider is still streaming. When an applied edit supersedes the render, stop its provider stream and registered downstream work promptly. Discard buffered or late chunks and recheck the active revision before publishing a partial or committing a snapshot. The replacement continues on the same task with a new interaction revision. It can reuse unchanged segments. Superseding a render leaves the task open.
+
+If [task cancellation](#cancellation) wins, propagate it downstream, close the provider stream, discard unpublished work and settle once as `cancelled`. Preserve previously published snapshots. Neither a disconnected observer nor a cancelled render by itself ends a task. See the `superseded` stream in [SDK OpenAPI](openapi.yaml).
+
+### Account for published revisions
+
+On a complete public snapshot, a service can add [RevisionUsage](schemas/conversation.schema.json) at `meta.revision_usage`, alongside `meta.conversation`. Require `running`, `revising` or `completed`, a positive `content_revision` and string `result.text`. Omit usage for partials, questions, feedback, private work and unsuccessful outcomes. The existing conversation descriptor and metadata shape stay unchanged.
+
+| Measurement | Meaning |
+| --- | --- |
+| `latency_ms` | Required nonnegative integer. Elapsed worker rendering time for this version in milliseconds. |
+| `input_tokens`, `output_tokens` | Optional nonnegative integer counts reported by the provider. Include model operations for this edit when known. |
+| `estimated_cost_usd` | Optional finite nonnegative number. Apply configured input and output rates per million tokens to the corresponding counts. |
+| `model`, `reused_segments` | Optional public model name and nonnegative integer count of reused segments. |
+
+Omit unknown values. Report zero only when measured. Never include prompts, raw provider responses or credentials. Repeating a snapshot, including on Finish, preserves its usage exactly. Count it once per registration, task and content revision, regardless of event ID or interaction revision. A restored version has its own rendering measurements. See the [translation trace](../../docs/trace.md#restore-a-published-translation).
+
+When task and conversation support are both enabled, [Gateway](gateway.openapi.yaml) can serve `GET /services/{service}/tasks/{task_id}/revisions/usage` and `GET /v1/tasks/{service}~{id}/revisions/usage` under the same registration grant. Supply no body or pagination. The response echoes the path ID and lists measured versions in ascending order. Gateway reads retained SDK history, keeps one valid report per content revision and omits unsafe model identifiers. Empty history yields `revisions: []` and `history_truncated: false`. A snapshot with no measurements contributes no row.
+
+Treat `history_truncated: true` as incomplete evidence. A missing snapshot number, cursor gap, stalled cursor or scan limit can cause it. Gateway reads at most 16 pages of up to 1 MiB each and tracks at most 1024 distinct snapshots. A page over the size limit fails the request. This service estimate is separate from Gateway's HTTP request ledger. Reading it adds no charges and clients must never add the two reports together.
 
 ## Discovery and observations
 

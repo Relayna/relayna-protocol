@@ -283,6 +283,9 @@ paths:
         Available on cancellation-enabled services. No request body is needed.
         The intent is durable and idempotent. A successful request can still
         race with completion. Read status for the broker's final outcome.
+        If cancellation wins during streaming, stop downstream work, discard
+        pending output and publish cancelled once. An edit superseding a
+        render only stops that render and leaves the task open.
       responses:
         '202':
           description: A cancellation intent is durable.
@@ -491,6 +494,13 @@ paths:
                         meta:
                           interaction: {revision: 1, allowed_actions: [message, restore, finish]}
                           conversation: {content_revision: 2, parent_content_revision: 1}
+                          revision_usage:
+                            latency_ms: 812
+                            input_tokens: 30
+                            output_tokens: 5
+                            estimated_cost_usd: 0.00002
+                            model: example-model
+                            reused_segments: 0
                         result: {text: Hola a todos.}
                       - task_id: translate-3
                         event_id: restore-g
@@ -507,6 +517,7 @@ paths:
                         meta:
                           interaction: {revision: 2, allowed_actions: [message, restore, finish]}
                           conversation: {content_revision: 3, parent_content_revision: 1, description: Restored}
+                          revision_usage: {latency_ms: 2, reused_segments: 1}
                         result: {text: Bonjour tout le monde.}
                       - task_id: translate-3
                         event_id: finish-i
@@ -523,6 +534,7 @@ paths:
                         meta:
                           interaction: {revision: 3, allowed_actions: []}
                           conversation: {content_revision: 3, parent_content_revision: 1}
+                          revision_usage: {latency_ms: 2, reused_segments: 1}
                         result: {text: Bonjour tout le monde.}
                 sources:
                   value:
@@ -565,6 +577,9 @@ paths:
             data.event_id. Control frames have no id. The stream closes after
             a terminal status, a gap, or a stream error. Interactive feedback
             uses an ordinary status frame and never closes the stream by itself.
+            Replace partial text on each update. Discard it on supersession,
+            complete publication or termination. A repeated content_revision
+            carries the same text and optional meta.revision_usage.
           content:
             text/event-stream:
               schema:
@@ -613,7 +628,29 @@ paths:
 
                     id: done-j
                     event: status
-                    data: {"task_id":"translate-3","event_id":"done-j","status":"completed","timestamp":"2026-11-27T16:00:09Z","spec_version":"1.0","meta":{"interaction":{"revision":3,"allowed_actions":[]},"conversation":{"content_revision":3,"parent_content_revision":1}},"result":{"text":"Bonjour tout le monde."}}
+                    data: {"task_id":"translate-3","event_id":"done-j","status":"completed","timestamp":"2026-11-27T16:00:09Z","spec_version":"1.0","meta":{"interaction":{"revision":3,"allowed_actions":[]},"conversation":{"content_revision":3,"parent_content_revision":1},"revision_usage":{"latency_ms":2,"reused_segments":1}},"result":{"text":"Bonjour tout le monde."}}
+
+                superseded:
+                  summary: A new edit interrupts one render, then cancellation stops its replacement
+                  value: |+
+                    event: ready
+                    data: {}
+
+                    id: part-1
+                    event: status
+                    data: {"task_id":"translate-5","event_id":"part-1","status":"running","timestamp":"2026-11-27T17:00:00Z","spec_version":"1.0","meta":{"interaction":{"revision":0,"allowed_actions":["message","cancel"]},"conversation":{"partial":true,"sequence":0}},"result":{"text":"Hello"}}
+
+                    id: edit-1
+                    event: status
+                    data: {"task_id":"translate-5","event_id":"edit-1","status":"feedback","timestamp":"2026-11-27T17:00:01Z","spec_version":"1.0","meta":{"interaction":{"revision":1,"interaction_id":"edit-5","action":"message","disposition":"applied"}}}
+
+                    id: part-2
+                    event: status
+                    data: {"task_id":"translate-5","event_id":"part-2","status":"revising","timestamp":"2026-11-27T17:00:02Z","spec_version":"1.0","meta":{"interaction":{"revision":1,"allowed_actions":["cancel"]},"conversation":{"partial":true,"sequence":0}},"result":{"text":"Bonjour"}}
+
+                    id: cancelled-3
+                    event: status
+                    data: {"task_id":"translate-5","event_id":"cancelled-3","status":"cancelled","timestamp":"2026-11-27T17:00:03Z","spec_version":"1.0","meta":{"interaction":{"revision":1,"allowed_actions":[]}}}
 
                 gap:
                   value: |+
@@ -649,6 +686,8 @@ components:
       $ref: 'schemas/interaction.schema.json#/$defs/request'
     ConversationInteraction:
       $ref: 'schemas/conversation.schema.json#/$defs/interaction'
+    RevisionUsage:
+      $ref: 'schemas/conversation.schema.json#/$defs/revisionUsage'
     SourceResult:
       $ref: 'schemas/conversation.schema.json#/$defs/sourceResult'
     InteractionReceipt:

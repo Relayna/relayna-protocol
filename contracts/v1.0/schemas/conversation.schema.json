@@ -39,6 +39,23 @@
       ]
     },
     "contentRevision": { "type": "integer", "minimum": 1 },
+    "usageFields": {
+      "type": "object",
+      "required": ["latency_ms"],
+      "properties": {
+        "latency_ms": { "type": "integer", "minimum": 0, "description": "Worker rendering time for this snapshot." },
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "output_tokens": { "type": "integer", "minimum": 0 },
+        "estimated_cost_usd": { "type": "number", "minimum": 0, "description": "Finite service estimate in USD." },
+        "model": { "type": "string" },
+        "reused_segments": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "revisionUsage": {
+      "description": "Service measurements for one public content revision. Omit unknown values.",
+      "$ref": "#/$defs/usageFields",
+      "unevaluatedProperties": false
+    },
     "interaction": {
       "title": "Conversation interaction on an opted-in task",
       "required": ["expected_revision"],

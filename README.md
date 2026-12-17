@@ -32,7 +32,8 @@ python -m unittest discover -s tests -p 'test_contracts.py'
 | --- | --- |
 | Implement submission, status, history or SSE | [SDK service OpenAPI](contracts/v1.0/openapi.yaml) and [trace a task](docs/trace.md) |
 | Add opt-in questions, approvals or custom actions | [Interactive task contract](contracts/v1.0/README.md#interactive-tasks) and [translation trace](docs/trace.md#follow-an-interactive-task) |
-| Support messages, streaming and restore | [Conversational services](contracts/v1.0/README.md#conversational-services) and [Deploy coordinator preview](contracts/preview/README.md) |
+| Support messages, streaming, restore and per-version usage | [Conversational services](contracts/v1.0/README.md#conversational-services) |
+| Follow conversation events and rerun workflow branches | [Deploy coordinator preview](contracts/preview/README.md) |
 | Read scoped usage or correlate a sandbox | [Gateway usage OpenAPI](contracts/v1.0/gateway.openapi.yaml) and [observation schemas](contracts/v1.0/schemas/observations.schema.json) |
 | Decide which features are safe to call | [Profiles and owners](docs/index.md) and [version compatibility](docs/components.md) |
 | Diagnose an example or a failing check | [Validation guide](docs/validation.md) and [test harness](tests/test_contracts.py) |
