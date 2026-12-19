@@ -13,6 +13,14 @@ info:
     See README.md in this directory for lifecycle, replay, and compatibility rules.
 servers:
   - url: /
+x-relayna-status-websocket:
+  path: /ws/{task_id}
+  description: |
+    Optional separate SDK mount. Authorize before upgrading on every connection.
+    The only query parameter is after, the last processed Relayna event ID.
+    Server messages only. Resume exclusively as for history and SSE.
+  subscriptionSchema: {$ref: 'schemas/status-websocket.schema.json#/$defs/subscription'}
+  messageSchema: {$ref: 'schemas/status-websocket.schema.json'}
 paths:
   /relayna/capabilities:
     get:

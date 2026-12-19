@@ -1419,3 +1419,58 @@ class BridgeTests(SchemaTests):
         for flag in ("relayna.service.v1", "relayna.task_history.v1", "relayna.cancel.v1"):
             invalid.append(stream | {"feature_flags": [f for f in stream["feature_flags"] if f != flag]})
         self.assert_invalid(ref, invalid)
+
+    def test_websocket_subscription_and_control_frames(self):
+        ws = OPENAPI["x-relayna-status-websocket"]
+        self.assertEqual(ws["path"], "/ws/{task_id}")
+        for document in (OPENAPI, GATEWAY_OPENAPI):
+            self.assertFalse(any("/ws/" in path for path in document["paths"]))
+        subscribe = ws["subscriptionSchema"]["$ref"]
+        task = {"task_id": "reports~nov"}
+        check(task, subscribe)
+        check(task | {"after": "a" * 512}, subscribe)
+        self.assert_invalid(
+            subscribe,
+            [
+                {},
+                {"task_id": "../other"},
+                task | {"token": "private"},
+                *(task | {"after": value} for value in ("", None, 7, "a\nb", "a" * 513)),
+            ],
+        )
+        ref = ws["messageSchema"]["$ref"]
+        ready, status, gap, error = SCHEMAS["status-websocket.schema.json"]["examples"]
+        for frame in (ready, status, gap, error):
+            check(frame, ref)
+            self.assert_invalid(ref, [frame | {"id": "wrong"}, without(frame, "event"), without(frame, "data")])
+        check({"event": "gap", "data": {"earliest_event_id": None}}, ref)
+        self.assert_invalid(
+            ref,
+            [
+                ready | {"event": "subscribe"},
+                ready | {"data": {"event_id": "bad"}},
+                status | {"data": without(status["data"], "event_id")},
+                status | {"data": []},
+                gap | {"data": {}},
+                gap | {"data": {"earliest_event_id": ""}},
+                gap | {"data": gap["data"] | {"event_id": "bad"}},
+                error | {"data": {"error": "private detail"}},
+                error | {"data": error["data"] | {"id": "bad"}},
+            ],
+        )
+
+    def test_websocket_reuses_sse_and_history_events(self):
+        history = sdk_examples("/history/{task_id}")["report"]["value"]
+        first, last = history["events"]
+        media = OPENAPI["paths"]["/events/{task_id}"]["get"]["responses"]["200"]["content"]["text/event-stream"]
+        stream = media["examples"]["report"]["value"]
+        ws = OPENAPI["x-relayna-status-websocket"]
+        check({"task_id": history["task_id"], "after": first["event_id"]}, ws["subscriptionSchema"]["$ref"])
+        frames = []
+        for block in stream.strip().split("\n\n"):
+            parts = dict(line.split(": ", 1) for line in block.splitlines())
+            frame = {"event": parts["event"], "data": json.loads(parts["data"])}
+            check(frame, ws["messageSchema"]["$ref"])
+            self.assertEqual(parts.get("id"), frame["data"].get("event_id"))
+            frames.append(frame)
+        self.assertEqual(frames, [{"event": "ready", "data": {}}, {"event": "status", "data": last}])
