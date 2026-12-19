@@ -19,7 +19,16 @@
     "feature_flags": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "relayna.service.v1 selects service_profile with relayna.task_history.v1 and optional relayna.cancel.v1. spooltail.task_history.v1 advertises task replay, spooltail.cancel.v1 cancellation, spooltail.broker.v1 broker observations, relayna.interactions.v1 interactive tasks and relayna.conversation.v1 conversational services."
+      "description": "relayna.bridge.v1 pairs with bridge on a portable text service. relayna.service.v1 selects service_profile with relayna.task_history.v1 and optional relayna.cancel.v1. spooltail.task_history.v1 advertises task replay, spooltail.cancel.v1 cancellation, spooltail.broker.v1 broker observations, relayna.interactions.v1 interactive tasks and relayna.conversation.v1 conversational services."
+    },
+    "bridge": {
+      "type": "object",
+      "required": ["version", "streaming"],
+      "properties": {
+        "version": { "const": "1.0" },
+        "streaming": { "type": "boolean", "description": "Supports incremental meta.bridge deltas." }
+      },
+      "additionalProperties": false
     },
     "service_profile": { "$ref": "service-profile.schema.json" },
     "interaction": { "$ref": "interaction.schema.json#/$defs/capability" },
@@ -36,6 +45,20 @@
     }
   },
   "allOf": [
+    {
+      "if": { "properties": { "feature_flags": { "contains": { "const": "relayna.bridge.v1" } } } },
+      "then": {
+        "required": ["bridge", "service_profile"],
+        "properties": {
+          "feature_flags": { "contains": { "const": "relayna.service.v1" } },
+          "service_profile": { "properties": {
+            "mode": { "enum": ["standard", "interactive"] },
+            "output": { "const": "text" }
+          } }
+        }
+      },
+      "else": { "properties": { "bridge": false } }
+    },
     {
       "if": { "properties": { "feature_flags": { "contains": { "const": "relayna.service.v1" } } } },
       "then": { "$ref": "service-profile.schema.json#/$defs/discovery" },

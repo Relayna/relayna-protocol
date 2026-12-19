@@ -3,6 +3,7 @@
 ## 1.2.0 - Unreleased
 
 - Define optional [Bridge status metadata](contracts/v1.0/README.md#bridge-status) for public progress, incremental text and safe failures. Preserve v1.0 envelopes, interaction revisions and replay cursors.
+- Allow portable text services to advertise [Bridge support](contracts/v1.0/README.md#discover-bridge-support) without changing the closed service profile or requiring markers on existing services.
 
 ## 1.1.0 - 2026-12-17
 

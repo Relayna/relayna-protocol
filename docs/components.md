@@ -36,6 +36,7 @@ Read `GET /relayna/capabilities` from the SDK or use the authorized Gateway regi
 | Feature flag | Enabled behavior |
 | --- | --- |
 | `relayna.service.v1` | Validate the [portable service profile](portable-services.md) and require its backend to match `topology_kind`. |
+| `relayna.bridge.v1` | Optional with top-level `bridge` version `"1.0"` and boolean `streaming` on portable standard or interactive text services. SDK 1.19.0 omits the pair. |
 | `relayna.task_history.v1` | Task history and exclusive event replay on either portable backend. |
 | `relayna.cancel.v1` | Graceful cancellation when the portable profile also declares `cancellation: true`. |
 | `spooltail.task_history.v1` | Task-scoped history at `GET /history/{task_id}`. The older query-based `GET /history` has a separate contract. |

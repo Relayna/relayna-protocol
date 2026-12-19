@@ -65,6 +65,30 @@ The SDK worker may report progress, such as `processing`, and settles its active
 
 When a trusted Cell invocation returns a Cell identifier, the SDK can add `meta.cell.cell_id` and, when supplied, `meta.cell.execution_id` to the corresponding attempt's status. The SDK passes the task and attempt IDs to the configured Cell invoker and checks the echoed IDs before attaching metadata. These fields link the SDK task timeline to Cell's audit evidence. Cell owns the execution and cleanup outcome, and the SDK owns translating it into task status. A missing Cell reference is valid, including when no sandbox was created.
 
+## Discover Bridge support
+
+[SDK 1.19.0 discovery](https://github.com/Relayna/relayna-sdk/blob/fe7d3b876ac7546eb392661de1efe6c91207b8c6/src/relayna/_service_routes.py)
+uses the existing portable profile on both backends. **Neither Bridge
+marker is required.** Keep the service usable when both are absent.
+An individual validated `meta.bridge` update can still be displayed.
+Never infer capabilities from task data, version strings or service names.
+
+Producers that want to advertise support in advance may add **both**
+`relayna.bridge.v1` to `feature_flags` and a top-level
+`"bridge": {"version":"1.0","streaming":true}`. See `bridge_stream`
+in [SDK OpenAPI](openapi.yaml). This optional collection 1.2.0 pairing
+requires a valid [portable profile](#select-a-profile) with mode
+`standard` or `interactive` and output `text`. Leave the closed
+`service_profile` unchanged. Reject a partial, unsupported or inconsistent
+advertisement. Ignore unrelated flags. Older clients can ignore the pair.
+
+`streaming` indicates whether the service can produce [text deltas](#bridge-status).
+False still permits other progress and failure codes. True promises neither
+an update on every task nor a separate transport. Discover interactions,
+cancellation and replay by their existing rules. Require explicit intent
+for external effects and independent authorization on each route.
+The advertisement provides no endpoints, credentials or access grants.
+
 ## Bridge status
 
 Collection 1.2.0 reserves the optional [`meta.bridge`](schemas/bridge.schema.json)

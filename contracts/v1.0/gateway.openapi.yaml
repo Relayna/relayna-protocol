@@ -29,6 +29,10 @@ paths:
     get:
       operationId: discoverRegisteredServiceCapabilities
       summary: Discover the SDK profile under an authorized registration
+      description: |
+        Preserve optional SDK Bridge discovery. The relayna.bridge.v1 flag
+        and bridge object describe public task updates only. They grant no
+        access and imply no WebSocket or MCP route on the proxy.
       responses:
         '200':
           $ref: 'openapi.yaml#/paths/~1relayna~1capabilities/get/responses/200'

@@ -29,6 +29,9 @@ paths:
         Standard omits both descriptors. Interactive omits conversation.
         In other modes compare interaction.title and interaction.input_schema
         to the profile. Backend choice never authorizes a feature.
+        The optional relayna.bridge.v1 flag pairs with a top-level bridge
+        descriptor on a portable standard or interactive text service.
+        SDK 1.19.0 omits both. Keep ordinary portable discovery in that case.
       responses:
         '200':
           description: SDK capability document with additive feature flags.
@@ -178,6 +181,33 @@ paths:
                       output: text
                       cancellation: true
                       input_schema: *reportInput
+                bridge_stream:
+                  summary: Optional 1.2.0 advertisement for a streaming read
+                  value:
+                    relayna_version: 'example'
+                    topology_kind: rabbitmq_redis
+                    alias_config_summary: *noAliases
+                    supported_routes: *statusRoutes
+                    feature_flags: [relayna.service.v1, relayna.task_history.v1, relayna.cancel.v1, relayna.bridge.v1]
+                    service_metadata:
+                      service_title: reports
+                      capability_path: /relayna/capabilities
+                      discovery_source: live
+                      compatibility: capabilities_v1
+                    bridge: {version: '1.0', streaming: true}
+                    service_profile:
+                      version: '1.0'
+                      backend: rabbitmq_redis
+                      mode: standard
+                      title: Monthly report
+                      description: Read the report for a month.
+                      side_effects: read_only
+                      output: text
+                      cancellation: true
+                      input_schema:
+                        type: object
+                        required: [month]
+                        properties: {month: {type: string}}
                 review_spooltail:
                   value:
                     relayna_version: '1.0.0'
