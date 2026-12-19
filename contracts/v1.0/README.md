@@ -273,6 +273,53 @@ When scoped inference is enabled in standalone Cell, SDK status may include `met
 
 Cursors are opaque and scoped to the service and task's status journal. Compare them for identity, pass them back unchanged, and use broker order instead of trying to sort them. A cursor that cannot be resolved yields an SSE `gap` and closes the stream. History reports the same condition as `410 Gone` with `{"detail":{"earliest_event_id":"..."}}`. In both cases `earliest_event_id` can be null when no status remains. On a gap, discard the stale cursor, consult latest status if needed, and restart without a cursor to include the earliest retained event. Passing the earliest ID as `after` would skip that event. Retention limits historical replay and deduplication. Studio should report an incomplete timeline when retained evidence has a gap.
 
+## Status over WebSocket
+
+The optional [SDK 1.19.0 router](https://github.com/Relayna/relayna-sdk/blob/fe7d3b876ac7546eb392661de1efe6c91207b8c6/src/relayna/bridge/_websocket.py)
+mounts separately at `/ws/{task_id}`. It works with portable services
+independently of Bridge discovery. See the `x-relayna-status-websocket`
+extension in [SDK OpenAPI](openapi.yaml) and the [subscription and frame
+schemas](schemas/status-websocket.schema.json). This is a WebSocket upgrade.
+[Gateway 1.11.1 task routes](https://github.com/Relayna/relayna-gateway/blob/ce47a85aed312a7416fb0678520d36639041b9a9/crates/gateway-proxy/src/pingora_plane.rs#L4736)
+and [global aliases](https://github.com/Relayna/relayna-gateway/blob/ce47a85aed312a7416fb0678520d36639041b9a9/crates/gateway-proxy/src/task_api.rs#L20)
+do not provide this binding. Use a trusted, explicitly configured mount.
+
+Use WSS in production. Authenticate before upgrade, validate browser Origin
+against trusted origins and check the principal's tenant, service and full
+task ID on **every** connection. Only an explicit allow decision permits
+a subscription. Deny before reading the journal or exposing task existence.
+Keep credentials out of URLs. The path uses [new task ID syntax](#submission-and-deduplication).
+Supply only optional `after`, a URL-encoded Relayna event ID (1–512 characters
+decoded in this SDK). If it cannot be represented, use history instead.
+The client sends no application messages.
+
+Each server text message contains one JSON object. In normal operation
+expect `ready` followed by zero or more `status` messages in append order,
+first retained and then live. A gap or error can occur before readiness.
+There is no outer frame ID.
+
+| `event` | `data` and client behavior |
+| --- | --- |
+| `ready` | Empty object. The subscription is open. |
+| `status` | Original [status](schemas/status-event.schema.json) for the requested task. Reject a task mismatch. Advance the cursor to `data.event_id` only after processing. |
+| `gap` | `earliest_event_id` or null inside the object. Mark history incomplete, discard the stale cursor and rebuild from authorized history **without** `after`. |
+| `error` | `{"error":"Subscription unavailable"}`. Keep the last processed cursor. Reauthorize and retry with backoff. |
+
+For example, after processing `update-z` for `reports~nov`, reconnect to
+`/ws/reports~nov?after=update-z`. This excludes exactly the same prefix as
+`GET /history/reports~nov?after=update-z` or SSE with `Last-Event-ID: update-z`.
+Omit the cursor to include the earliest retained event. Never use an
+upstream ID, delta sequence, receipt offset or revision. Control messages
+have no cursor. After a gap, reconnect from the last event actually
+processed during recovery, or without a cursor if none remains.
+
+A terminal status, gap or error ends the subscription. Resuming after a
+retained terminal yields no more statuses. Skip reconnecting once terminal.
+A close alone never establishes completion or cancels work. On unexpected
+disconnect check latest status or resume exclusively. SDK 1.19.0 closes
+on client input (1008) or slow sends (1013). Back off before retrying a
+slow subscription and correct policy violations before reconnecting.
+
 ## Spooltail interoperability
 
 Spooltail owns its native [`spooltail.v1` Protobuf service](https://github.com/Relayna/relayna-spooltail/blob/272f9c694b3513df1e1a028066af2ad650b87a35/proto/spooltail/v1/spooltail.proto). Integrations use that service by reference and use the native SDK for journal reads, claims, settlement, and subscriptions. The native transport stores JSON objects in its event bytes and uses task and event IDs for addressing. Its completion and subscription operations recognize terminal status markers. Relayna payloads, results, attempt IDs, and Cell metadata are SDK-level content. Work and status offsets and lease generations stay internal to the native adapter. The interaction receipt's `offset` identifies the durable append and has no role in status replay. A change to the native Protobuf contract is governed by Spooltail.

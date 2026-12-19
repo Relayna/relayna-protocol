@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Server-to-client status WebSocket message",
+  "type": "object",
+  "required": ["event", "data"],
+  "properties": {
+    "event": { "enum": ["ready", "status", "gap", "error"] },
+    "data": { "type": "object" }
+  },
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "event": { "const": "ready" },
+        "data": { "$ref": "sdk-http.schema.json#/$defs/ready", "maxProperties": 0 }
+      }
+    },
+    {
+      "properties": {
+        "event": { "const": "status" },
+        "data": { "$ref": "status-event.schema.json" }
+      }
+    },
+    {
+      "properties": {
+        "event": { "const": "gap" },
+        "data": { "$ref": "sdk-http.schema.json#/$defs/gap", "unevaluatedProperties": false }
+      }
+    },
+    {
+      "properties": {
+        "event": { "const": "error" },
+        "data": {
+          "$ref": "sdk-http.schema.json#/$defs/streamError",
+          "properties": { "error": { "const": "Subscription unavailable" } },
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "subscription": {
+      "description": "Decoded path and query values for an authorized upgrade. Omit after to include the earliest retained event.",
+      "type": "object",
+      "required": ["task_id"],
+      "properties": {
+        "task_id": { "$ref": "task-envelope.schema.json#/$defs/newHttpTaskId" },
+        "after": { "$ref": "status-event.schema.json#/$defs/eventId", "maxLength": 512 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    { "event": "ready", "data": {} },
+    {
+      "event": "status",
+      "data": {
+        "task_id": "reports~nov", "event_id": "update-z", "status": "running",
+        "timestamp": "2026-12-18T09:00:01Z", "spec_version": "1.0",
+        "meta": { "bridge": { "phase": "streaming", "sequence": 1, "delta": "November" } }
+      }
+    },
+    { "event": "gap", "data": { "earliest_event_id": "update-z" } },
+    { "event": "error", "data": { "error": "Subscription unavailable" } }
+  ]
+}
