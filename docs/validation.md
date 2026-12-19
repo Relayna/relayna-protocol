@@ -1,6 +1,6 @@
 # Validate the fixtures
 
-Run the checks against a local checkout before connecting a client to a service. The examples live inside the schemas and OpenAPI documents. The [test harness](https://github.com/Relayna/relayna-protocol/blob/main/tests/test_contracts.py) resolves references locally and checks both accepted and rejected cases.
+Run the checks against a local checkout before connecting a client to a service. The examples live in the schemas, OpenAPI documents and [versioned Bridge traces](bridge.md). The [test harness](https://github.com/Relayna/relayna-protocol/blob/main/tests/test_contracts.py) resolves references locally and checks both accepted and rejected cases.
 
 ## Run the contract suite
 
@@ -21,11 +21,7 @@ python --version
 python -m unittest discover -s tests -p 'test_contracts.py'
 ```
 
-[![A terminal shows Git revision 73272a77fa9b, Python 3.12.16, six dots and OK from unittest.](assets/contract-validation.png)](assets/contract-validation.png)
-
-*Local run on [untagged main at 73272a77fa9b](https://github.com/Relayna/relayna-protocol/commit/73272a77fa9bd8e6130ec3c95fed62da2dc287f8). The terminal shows all six contract tests passing. Your revision and elapsed time may differ.*
-
-Expect exit code zero, `Ran 6 tests` and `OK` at that revision. Zero discovered tests gives no evidence of compatibility. A passing run covers the examples and validation rules. Use the [integration smoke test](quickstart.md) to check running components.
+For [collection 1.2.0](components.md#download-the-contracts), expect exit code zero, `Ran 39 tests` and `OK`. Zero discovered tests gives no evidence of compatibility. The suite checks examples and validation rules. Use the [integration smoke test](quickstart.md) to check the pinned stack or the [Bridge probe](#validate-bridge-on-both-backends) to check a portable SDK.
 
 ## Check a candidate submission
 
@@ -208,7 +204,7 @@ python -m coverage xml
 python -m coverage report --fail-under=45
 ```
 
-At the captured revision expect 21 passing tests with both tools available. The 45% coverage threshold applies to the Python deployment scripts. The workflow also runs Bandit, zizmor and pip-audit on pushes, pull requests and a weekly schedule.
+At `v1.2.0`, expect 54 passing tests with both tools available. The 45% coverage threshold applies to the Python deployment scripts. The workflow also runs Bandit, zizmor and pip-audit on pushes, pull requests and a weekly schedule.
 
 ## Build and preview the site
 

@@ -1,6 +1,8 @@
 # Relayna Protocol
 
-Use the **v1.0 single-task profile** to submit a task once, follow its status across worker attempts and recover the result after a disconnect. The pinned deployment uses a Spooltail-backed SDK service. The optional [portable services preview](portable-services.md) supports standard, interactive and conversational workers on Spooltail or RabbitMQ with Redis.
+[Collection 1.2.0](components.md#download-the-contracts) adds optional [Bridge support](bridge.md). Follow a streamed report, resume after a disconnect and check an approval decision.
+
+Use the **v1.0 single-task profile** to submit a task once, follow its status across worker attempts and recover the result after a disconnect. The pinned deployment uses a Spooltail-backed SDK service. The optional [portable services profile](portable-services.md) supports standard, interactive and conversational workers on Spooltail or RabbitMQ with Redis.
 
 [Validate the examples locally](validation.md) · [Trace task-42](trace.md) · [Check version compatibility](components.md)
 

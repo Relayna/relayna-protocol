@@ -2,6 +2,8 @@
 
 This profile covers a single task on a trusted same-machine deployment. Gateway authorizes the caller and applies its existing forwarding policy. The SDK service validates and publishes work, and its worker runs the handler and reports the outcome. The pinned fixture uses Spooltail for durable work delivery, status history and results. The optional [portable profile](#portable-services) supports Spooltail and RabbitMQ with Redis. Studio reads that history through the SDK service. Optional Cell execution has its own isolation and audit records.
 
+[Collection 1.2.0](../../CHANGELOG.md) adds optional [Bridge support](#discover-bridge-support). The task and status envelopes keep `spec_version: "1.0"`.
+
 ## Wire contracts
 
 - [TaskEnvelope](schemas/task-envelope.schema.json) carries the task ID, object payload, creation time, optional routing and correlation labels, and `spec_version: "1.0"`.

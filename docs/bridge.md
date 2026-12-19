@@ -2,7 +2,7 @@
 
 A Bridge worker exposes an existing operation as a portable Relayna
 service. Use the [v1.0 profile](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/README.md#bridge-status)
-and the [collection 1.2.0 examples](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/examples/bridge-1.2.0.json)
+and the [collection 1.2.0 examples](https://github.com/Relayna/relayna-protocol/blob/v1.2.0/contracts/v1.0/examples/bridge-1.2.0.json)
 for the public exchange. The examples are synthetic. Only the individual
 requests, responses and messages go on the wire.
 

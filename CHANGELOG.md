@@ -1,12 +1,16 @@
 # Relayna Protocol changelog
 
-## 1.2.0 - Unreleased
+## 1.2.0 - 2026-12-20
 
-- Define optional [Bridge status metadata](contracts/v1.0/README.md#bridge-status) for public progress, incremental text and safe failures. Preserve v1.0 envelopes, interaction revisions and replay cursors.
+[Release v1.2.0](https://github.com/Relayna/relayna-protocol/releases/tag/v1.2.0) adds optional Bridge support to the 1.1.0 collection. Existing producers and readers can keep using `spec_version: "1.0"` and the same task IDs and cursors.
+
+- Define optional [Bridge status metadata](contracts/v1.0/README.md#bridge-status) for public progress, incremental text and safe failures. Treat `completed.result.text` as authoritative and stop automatic resubmission on `outcome_unknown`.
 - Allow portable text services to advertise [Bridge support](contracts/v1.0/README.md#discover-bridge-support) without changing the closed service profile or requiring markers on existing services.
 - Specify the optional [status WebSocket](contracts/v1.0/README.md#status-over-websocket) and its shared exclusive history and SSE cursor.
 - Document the separately authorized [MCP Tasks binding](contracts/v1.0/README.md#mcp-tasks-for-agents), owner checks, polling and cooperative cancellation.
 - Add [versioned report and approval traces](contracts/v1.0/examples/bridge-1.2.0.json) and an [optional live probe](docs/validation.md#validate-bridge-on-both-backends) for RabbitMQ with Redis and Spooltail. The deployment pins and coordinator preview stay unchanged.
+
+**SDK compatibility.** SDK 1.19.0 omits interaction revisions after approval and denial. Use a corrected producer for interactive effects. The [Bridge guide](docs/bridge.md) covers discovery, replay and the two approval outcomes.
 
 ## 1.1.0 - 2026-12-17
 
