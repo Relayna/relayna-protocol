@@ -1377,3 +1377,45 @@ class BridgeTests(SchemaTests):
             check(event, self.status)
             check(event | {"meta": meta | {"interaction": {"revision": 1}}}, self.interactive)
             self.assert_invalid(self.interactive, [event, event | {"meta": meta | {"interaction": {}}}])
+
+    def test_discovery_keeps_unmarked_portable_services(self):
+        ref = "schemas/service-capability.schema.json"
+        examples = sdk_examples("/relayna/capabilities")
+        marker = "relayna.bridge.v1"
+        for backend in ("spooltail", "rabbitmq_redis"):
+            for service in ("report", "review"):
+                legacy = examples[f"{service}_{backend}"]["value"]
+                self.assertNotIn("bridge", legacy)
+                self.assertNotIn(marker, legacy["feature_flags"])
+                check(legacy, ref)
+                flags = legacy["feature_flags"] + [marker, "unrelated.v1"]
+                marked = legacy | {"bridge": {"version": "1.0", "streaming": False}, "feature_flags": flags}
+                check(marked, ref)
+                self.assert_invalid(
+                    ref, [without(marked, "bridge"), marked | {"feature_flags": legacy["feature_flags"]}]
+                )
+        stream = examples["bridge_stream"]["value"]
+        check(stream, ref)
+        check_portable_forms(stream)
+        descriptor, profile = stream["bridge"], stream["service_profile"]
+        self.assertTrue(descriptor["streaming"])
+        invalid = [
+            stream | {"bridge": bad}
+            for bad in (
+                None,
+                {},
+                without(descriptor, "streaming"),
+                without(descriptor, "version"),
+                descriptor | {"version": "2.0"},
+                descriptor | {"streaming": 1},
+                descriptor | {"url": "https://private.invalid"},
+            )
+        ]
+        for name in ("standard", "translate_spooltail"):
+            caps = examples[name]["value"]
+            invalid.append(caps | {"bridge": descriptor, "feature_flags": caps["feature_flags"] + [marker]})
+        for change in ({"output": "sources"}, {"bridge": descriptor}, {"backend": "spooltail"}):
+            invalid.append(stream | {"service_profile": profile | change})
+        for flag in ("relayna.service.v1", "relayna.task_history.v1", "relayna.cancel.v1"):
+            invalid.append(stream | {"feature_flags": [f for f in stream["feature_flags"] if f != flag]})
+        self.assert_invalid(ref, invalid)
