@@ -1,6 +1,6 @@
 # Check version compatibility
 
-## Contract collection 1.1.0
+## Contract collection 1.2.0
 
 The SDK and Gateway OpenAPI documents identify the collection in `info.version`.
 The coordinator document is a separate `1.1.0-preview` API. Existing tasks and

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Public Bridge status metadata",
+  "description": "One public progress update or a safe failure code. Never include private upstream data.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["phase"],
+      "properties": {
+        "phase": { "enum": ["requesting", "submitting", "reconciling", "polling", "dispatching"] }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": ["phase", "progress"],
+      "properties": {
+        "phase": { "const": "waiting" },
+        "progress": { "type": "integer", "minimum": 0, "maximum": 100 }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": ["phase", "sequence", "delta"],
+      "properties": {
+        "phase": { "const": "streaming" },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "delta": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": ["code"],
+      "properties": {
+        "code": {
+          "description": "A failed task can have an unknown external outcome. Never automatically resubmit it.",
+          "enum": [
+            "invalid_input", "worker_unavailable", "timeout", "upstream_unavailable", "upstream_rejected",
+            "invalid_response", "response_too_large", "protocol_error", "unsafe_tool", "schema_mismatch",
+            "unsupported_result", "ambiguous_tool", "tool_not_found", "discovery_limit", "tool_error",
+            "checkpoint_missing", "checkpoint_mismatch", "checkpoint_unavailable", "checkpoint_conflict",
+            "poll_limit", "outcome_unknown", "unauthorized", "approval_denied", "expired", "feedback_gap",
+            "stream_interrupted", "stream_gap", "event_limit"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "examples": [
+    { "phase": "requesting" },
+    { "phase": "waiting", "progress": 60 },
+    { "phase": "streaming", "sequence": 1, "delta": "November" },
+    { "phase": "streaming", "sequence": 2, "delta": " report" },
+    { "code": "outcome_unknown" }
+  ]
+}

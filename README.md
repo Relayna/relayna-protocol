@@ -1,6 +1,6 @@
 # Relayna Protocol
 
-**Contract collection 1.1.0** · [Changelog](CHANGELOG.md) · [Version compatibility](docs/components.md)
+**Contract collection 1.2.0** · [Changelog](CHANGELOG.md) · [Version compatibility](docs/components.md)
 
 Relayna Protocol defines how a client submits one task, how a worker reports its outcome, and how readers resume a task's history. This repository contains the **v1.0 single-task profile**, its JSON Schemas and OpenAPI documents, and executable compatibility checks.
 

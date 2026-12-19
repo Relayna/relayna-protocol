@@ -1,5 +1,9 @@
 # Relayna Protocol changelog
 
+## 1.2.0 - Unreleased
+
+- Define optional [Bridge status metadata](contracts/v1.0/README.md#bridge-status) for public progress, incremental text and safe failures. Preserve v1.0 envelopes, interaction revisions and replay cursors.
+
 ## 1.1.0 - 2026-12-17
 
 - Describe the [portable service capabilities](docs/portable-services.md) for standard, interactive and conversational workers on both Spooltail and RabbitMQ with Redis. Include six discovery examples and form validation rules.
