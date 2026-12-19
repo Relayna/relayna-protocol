@@ -91,6 +91,10 @@ The advertisement provides no endpoints, credentials or access grants.
 
 ## Bridge status
 
+Follow a [report and a shipment](../../docs/bridge.md) in the
+[versioned examples](examples/bridge-1.2.0.json). Each branch of the
+shipment example describes a separate run.
+
 Collection 1.2.0 reserves the optional [`meta.bridge`](schemas/bridge.schema.json)
 object for public updates from a portable text service. Clients can ignore it.
 Use the same event envelope in latest status, history and replay. A service

@@ -6,6 +6,7 @@
 - Allow portable text services to advertise [Bridge support](contracts/v1.0/README.md#discover-bridge-support) without changing the closed service profile or requiring markers on existing services.
 - Specify the optional [status WebSocket](contracts/v1.0/README.md#status-over-websocket) and its shared exclusive history and SSE cursor.
 - Document the separately authorized [MCP Tasks binding](contracts/v1.0/README.md#mcp-tasks-for-agents), owner checks, polling and cooperative cancellation.
+- Add [versioned report and approval traces](contracts/v1.0/examples/bridge-1.2.0.json) and an [optional live probe](docs/validation.md#validate-bridge-on-both-backends) for RabbitMQ with Redis and Spooltail. The deployment pins and coordinator preview stay unchanged.
 
 ## 1.1.0 - 2026-12-17
 

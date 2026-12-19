@@ -104,6 +104,70 @@ PY
 
 The extra form checks compare title and input schema and check required names, unique actions, bounds, enum values and defaults. Compare the selected registration's profile to the SDK response. Verify cancellation, interaction denial, worker feedback and exclusive replay with the [runtime probes](portable-services.md#verify-the-six-cases). Keep the live preview on Spooltail and use separate disposable state for RabbitMQ with Redis.
 
+## Validate Bridge on both backends
+
+The Python 3.12 [contract suite](#run-the-contract-suite) includes the
+[report and shipment traces](bridge.md). Use `-k Bridge` to isolate them.
+The suite checks both OpenAPI documents and rejects invalid opt-ins,
+unsafe fields, sequence gaps, malformed frames and missing revisions.
+
+For live validation use **disposable** RabbitMQ, Redis and Spooltail
+instances reachable only on loopback. The probe writes test work and
+uses a simulated dispatch callback. Use Spooltail broker and Python
+client 0.1.0 for deferred approvals. Wait for RabbitMQ to accept
+connections before running tests. Use the [SDK CI configuration](https://github.com/Relayna/relayna-sdk/blob/fe7d3b876ac7546eb392661de1efe6c91207b8c6/.github/workflows/ci.yml)
+for service settings. Keep the [pinned echo stack](quickstart.md) separate.
+
+From the Protocol root, point `SDK` at an existing Relayna SDK Git checkout.
+This example runs the release in a temporary directory with Python 3.14
+and uv. Adjust the four endpoint variables to the disposable ports.
+Use the same environment to check a candidate by replacing `revision`
+before creating the archive.
+
+```sh
+revision=fe7d3b876ac7546eb392661de1efe6c91207b8c6
+work=$(mktemp -d)
+mkdir "$work/sdk"
+git -C "$SDK" archive "$revision" | tar -x -C "$work/sdk"
+export RELAYNA_TEST_REQUIRE_LIVE=1
+export RELAYNA_TEST_AMQP_URL=amqp://127.0.0.1:5672/
+export RELAYNA_TEST_REDIS_URL=redis://127.0.0.1:6379/0
+export RELAYNA_TEST_SPOOLTAIL_TARGET=127.0.0.1:7443
+export RELAYNA_TEST_SPOOLTAIL_WS_URL=ws://127.0.0.1:7474/ws
+(
+  set -e
+  cd "$work/sdk"
+  uv sync --python 3.14 --locked --extra dev --extra bridge-mcp --extra bridge-yaml --extra spooltail
+  .venv/bin/relayna-install-spooltail --version 0.1.0
+  .venv/bin/python -I -m pytest -q -rs tests/bridge
+)
+python_sdk="$work/sdk/.venv/bin/python"
+uv pip install --target "$work/validation" --python "$python_sdk" -r tests/requirements.txt
+PYTHONPATH="$work/validation" "$python_sdk" -m pytest -q -rx -p no:cacheprovider tests/bridge_live.py
+```
+
+The first run exercises the SDK's own Bridge tests, including MCP ownership
+and cancellation. The [Protocol probe](https://github.com/Relayna/relayna-protocol/blob/main/tests/bridge_live.py)
+then checks discovery, a qualified submission, latest status, history,
+SSE and separately authorized WebSocket replay on each backend. It checks
+both an intermediate cursor and a terminal cursor, rejects unauthorized
+handshakes and compares gap data. The effect cases validate actual
+interactive events following approval and denial.
+
+Expect six passing cases with a conforming producer. With SDK 1.19.0
+expect two passes and four explicit expected failures covering **six**
+missing revisions across the two backends. Each approval lacks two
+revisions and each denial lacks one. Any other validation error fails
+the run. Retire the temporary directory and disposable services afterwards.
+
+These tests run at the SDK boundary. To verify a deployment, repeat the
+[report trace](bridge.md#resume-the-november-report) through both Gateway
+aliases. Check denial without a registration grant and require streaming
+permission for SSE. Compare authorized Studio history to SDK history,
+including complete IDs, event order, gaps and the terminal result.
+Check any separate socket and MCP mounts under their own policies. Do
+not infer deployed support from an offline fixture or SDK test.
+
 ## Check an interactive service
 
 The offline suite validates message shapes and the [translation trace](trace.md#follow-an-interactive-task). To check runtime behavior, use a test registration advertising `relayna.interactions.v1` and fresh synthetic tasks. The pinned echo stack makes no such guarantee. Save the task's event cursor before each probe so a fast worker cannot hide feedback behind a later status.

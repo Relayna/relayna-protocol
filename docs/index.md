@@ -27,6 +27,7 @@ Use the [wire specification](https://github.com/Relayna/relayna-protocol/tree/ma
 
 | Boundary | Source under `contracts/v1.0/` |
 | --- | --- |
+| [Bridge updates and optional bindings](bridge.md) | [bridge.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/bridge.schema.json) and [status-websocket.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/status-websocket.schema.json) |
 | SDK routes, HTTP responses and server-sent events | [openapi.yaml](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/openapi.yaml) and [sdk-http.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/sdk-http.schema.json) |
 | Submission, canonical work and status | [task-envelope.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/task-envelope.schema.json) and [status-event.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/status-event.schema.json) |
 | Discovery, broker counters and Cell inference | [service-capability.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/service-capability.schema.json) and [observations.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/observations.schema.json) |

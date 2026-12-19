@@ -33,6 +33,7 @@ python -m unittest discover -s tests -p 'test_contracts.py'
 | Goal | Start here |
 | --- | --- |
 | Build or migrate standard, interactive and conversational services on Spooltail or RabbitMQ with Redis | [Portable services guide](docs/portable-services.md) and [discovery rules](contracts/v1.0/README.md#portable-services) |
+| Follow public Bridge progress, reconcile effects or connect an agent | [Bridge integration guide](docs/bridge.md) and [versioned examples](contracts/v1.0/examples/bridge-1.2.0.json) |
 | Implement submission, status, history or SSE | [SDK service OpenAPI](contracts/v1.0/openapi.yaml) and [trace a task](docs/trace.md) |
 | Add opt-in questions, approvals or custom actions | [Interactive task contract](contracts/v1.0/README.md#interactive-tasks) and [translation trace](docs/trace.md#follow-an-interactive-task) |
 | Support messages, streaming, restore and per-version usage | [Conversational services](contracts/v1.0/README.md#conversational-services) |

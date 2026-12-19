@@ -1,0 +1,95 @@
+{
+  "collection": "1.2.0",
+  "stream": {
+    "submission": { "task_id": "reports~nov", "payload": { "month": "2026-11" } },
+    "receipt": { "task_id": "reports~nov" },
+    "history": {
+      "task_id": "reports~nov",
+      "count": 3,
+      "events": [
+        {
+          "task_id": "reports~nov", "event_id": "update-z", "status": "running",
+          "timestamp": "2026-12-18T09:00:01Z", "spec_version": "1.0",
+          "meta": { "bridge": { "phase": "streaming", "sequence": 1, "delta": "November" } }
+        },
+        {
+          "task_id": "reports~nov", "event_id": "update-a", "status": "running",
+          "timestamp": "2026-12-18T09:00:02Z", "spec_version": "1.0",
+          "meta": { "bridge": { "phase": "streaming", "sequence": 2, "delta": " report" } }
+        },
+        {
+          "task_id": "reports~nov", "event_id": "done-b", "status": "completed",
+          "timestamp": "2026-12-18T09:00:03Z", "spec_version": "1.0",
+          "result": { "text": "November report" }
+        }
+      ]
+    },
+    "after": "update-z",
+    "websocket": [
+      { "event": "ready", "data": {} },
+      {
+        "event": "status",
+        "data": {
+          "task_id": "reports~nov", "event_id": "update-a", "status": "running",
+          "timestamp": "2026-12-18T09:00:02Z", "spec_version": "1.0",
+          "meta": { "bridge": { "phase": "streaming", "sequence": 2, "delta": " report" } }
+        }
+      },
+      {
+        "event": "status",
+        "data": {
+          "task_id": "reports~nov", "event_id": "done-b", "status": "completed",
+          "timestamp": "2026-12-18T09:00:03Z", "spec_version": "1.0",
+          "result": { "text": "November report" }
+        }
+      }
+    ]
+  },
+  "effect": {
+    "submission": { "task_id": "shipping~order~42", "payload": { "order": "DEMO-42" } },
+    "receipt": { "task_id": "shipping~order~42" },
+    "waiting": {
+      "task_id": "shipping~order~42", "event_id": "ask-k", "status": "waiting_for_approval",
+      "timestamp": "2026-12-18T09:01:00Z", "spec_version": "1.0",
+      "meta": {
+        "interaction": {
+          "revision": 0, "allowed_actions": ["approve"],
+          "question": { "id": "ship-q", "prompt": "Schedule this shipment?" }
+        }
+      }
+    },
+    "decision": {
+      "action": "approve", "interaction_id": "review-1", "question_id": "ship-q",
+      "expected_revision": 0, "input": { "approved": true }
+    },
+    "received": {
+      "task_id": "shipping~order~42", "interaction_id": "review-1", "status": "received", "offset": 1
+    },
+    "feedback": {
+      "task_id": "shipping~order~42", "event_id": "feedback-c", "status": "feedback",
+      "timestamp": "2026-12-18T09:01:10Z", "spec_version": "1.0",
+      "meta": {
+        "interaction": { "action": "approve", "interaction_id": "review-1", "disposition": "applied", "revision": 1 }
+      }
+    },
+    "approved": [
+      {
+        "task_id": "shipping~order~42", "event_id": "dispatch-y", "status": "running",
+        "timestamp": "2026-12-18T09:01:11Z", "spec_version": "1.0",
+        "meta": { "interaction": { "revision": 1 }, "bridge": { "phase": "dispatching" } }
+      },
+      {
+        "task_id": "shipping~order~42", "event_id": "done-f", "status": "completed",
+        "timestamp": "2026-12-18T09:01:12Z", "spec_version": "1.0",
+        "meta": { "interaction": { "revision": 1 } }, "result": { "text": "Shipment scheduled" }
+      }
+    ],
+    "denied": [
+      {
+        "task_id": "shipping~order~42", "event_id": "denied-d", "status": "failed",
+        "timestamp": "2026-12-18T09:01:11Z", "spec_version": "1.0",
+        "meta": { "interaction": { "revision": 1 }, "bridge": { "code": "approval_denied" } }
+      }
+    ]
+  }
+}
