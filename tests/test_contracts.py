@@ -1291,3 +1291,89 @@ class PortableServiceTests(SchemaTests):
             ],
             PREVIEW_URI,
         )
+
+
+class BridgeTests(SchemaTests):
+    status = "#/components/schemas/StatusEvent"
+    interactive = "#/components/schemas/InteractiveStatusEvent"
+
+    def setUp(self):
+        self.event = {
+            "task_id": "ship~42",
+            "event_id": "evt-a",
+            "timestamp": "2026-12-18T01:00:00Z",
+            "spec_version": "1.0",
+        }
+
+    def test_bridge_metadata(self):
+        for api in (OPENAPI, GATEWAY_OPENAPI):
+            self.assertEqual(api["info"]["version"], "1.2.0")
+        running = self.event | {"status": "running"}
+        failed = self.event | {"status": "failed"}
+        check(running | {"meta": {"future": True}}, self.status)
+        for phase in ("requesting", "submitting", "reconciling", "polling", "dispatching"):
+            check(running | {"meta": {"bridge": {"phase": phase}}}, self.status)
+        waiting = {"phase": "waiting", "progress": 0}
+        stream = {"phase": "streaming", "sequence": 1, "delta": " part"}
+        failure = {"code": "outcome_unknown"}
+        for bridge in (waiting, waiting | {"progress": 100}, stream):
+            check(running | {"meta": {"bridge": bridge}}, self.status)
+            self.assert_invalid(self.status, [failed | {"meta": {"bridge": bridge}}])
+        check(failed | {"meta": {"bridge": failure}}, self.status)
+        self.assert_invalid(
+            self.status,
+            [
+                failed | {"meta": {"bridge": bad}}
+                for bad in (
+                    {"code": "upstream said no"},
+                    failure | {"retryable": True},
+                    failure | {"handle": "private"},
+                    failure | {"phase": "dispatching"},
+                    failure | {"response": {}},
+                )
+            ],
+        )
+        bad_updates = [
+            None,
+            {},
+            failure,
+            {"phase": "unknown"},
+            {"phase": "waiting"},
+            {"phase": "polling", "progress": 5},
+            stream | {"delta": ""},
+            stream | {"delta": 1},
+            stream | {"token": "private"},
+            without(stream, "sequence"),
+            without(stream, "delta"),
+            stream | {"phase": "requesting"},
+            *(waiting | {"progress": n} for n in (-1, 101, 1.5, True)),
+            *(stream | {"sequence": n} for n in (0, -1, 1.2, "2")),
+        ]
+        self.assert_invalid(self.status, [running | {"meta": {"bridge": bad}} for bad in bad_updates])
+        self.assert_invalid(
+            self.status,
+            [
+                running
+                | {
+                    "meta": {
+                        "bridge": stream,
+                        "interaction": {"revision": 0},
+                        "conversation": {"partial": True, "sequence": 1},
+                    },
+                    "result": {"text": " part"},
+                },
+                self.event | {"status": "completed", "meta": {"bridge": stream}},
+            ],
+        )
+
+    def test_effect_status_requires_current_interaction_revision(self):
+        for status, bridge, fields in (
+            ("running", {"phase": "dispatching"}, {}),
+            ("completed", None, {"result": {"text": "Shipment scheduled"}}),
+            ("failed", {"code": "approval_denied"}, {}),
+        ):
+            meta = {"bridge": bridge} if bridge else {}
+            event = self.event | fields | {"status": status, "meta": meta}
+            check(event, self.status)
+            check(event | {"meta": meta | {"interaction": {"revision": 1}}}, self.interactive)
+            self.assert_invalid(self.interactive, [event, event | {"meta": meta | {"interaction": {}}}])

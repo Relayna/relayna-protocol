@@ -65,6 +65,51 @@ The SDK worker may report progress, such as `processing`, and settles its active
 
 When a trusted Cell invocation returns a Cell identifier, the SDK can add `meta.cell.cell_id` and, when supplied, `meta.cell.execution_id` to the corresponding attempt's status. The SDK passes the task and attempt IDs to the configured Cell invoker and checks the echoed IDs before attaching metadata. These fields link the SDK task timeline to Cell's audit evidence. Cell owns the execution and cleanup outcome, and the SDK owns translating it into task status. A missing Cell reference is valid, including when no sandbox was created.
 
+## Bridge status
+
+Collection 1.2.0 reserves the optional [`meta.bridge`](schemas/bridge.schema.json)
+object for public updates from a portable text service. Clients can ignore it.
+Use the same event envelope in latest status, history and replay. A service
+can emit an ordinary status without Bridge metadata at any time.
+
+| Status | Public fields and meaning |
+| --- | --- |
+| `running` | A single `phase` of `requesting`, `submitting`, `reconciling`, `polling` or `dispatching` describes work in progress. Phases may repeat. |
+| `running` | `phase: "waiting"` with integer `progress` from 0 through 100 reports a percentage. Even 100 leaves the task open. Omit the update if unknown. |
+| `running` | `phase: "streaming"` carries a positive integer `sequence` and nonempty string `delta`. Preserve whitespace. |
+| `failed` | Only `code`, from the schema's fixed list. Never display an unrecognized value as upstream error text. |
+
+Assemble deltas per registration and task, across attempts. Start at 1,
+append each consecutive fragment once and ignore identical repeats.
+For example, `"November"` followed by `" report"` gives `"November report"`.
+On a missing or conflicting sequence, mark the preview incomplete and
+recover from retained history. Never append across a hole. Only the Relayna
+`event_id` advances the [replay cursor](#history-and-event-replay).
+[Conversational partials](#reconstruct-output) replace the entire preview.
+Keep the two representations separate. Discard provisional text on termination.
+The authoritative answer is `completed.result.text`, even after a gap.
+
+**Stop automatic resubmission on `outcome_unknown`.** The Relayna task
+failed but the external operation may have succeeded. Reconcile with the
+upstream through a trusted operator. Keep it blocked while uncertain.
+Only after confirming non-execution may an operator authorize a fresh task
+with a new ID and any required approval. No failure code grants retry
+permission. Cancellation cannot reverse a write.
+
+For an interactive effect, apply [InteractiveStatusEvent](#receipt-feedback-and-completion)
+to **every** event, including dispatch, completion and denial. Send the
+current revision with an approval. A receipt alone grants no approval.
+A valid denial can have applied feedback and end in `approval_denied`.
+[SDK 1.19.0](https://github.com/Relayna/relayna-sdk/blob/fe7d3b876ac7546eb392661de1efe6c91207b8c6/src/relayna/bridge/_effects.py)
+omits `meta.interaction.revision` on post-approval dispatch and completion
+and on post-denial failure. These events fail interactive validation on
+both backends. Use a corrected producer for this flow.
+
+Publish only reviewed public text and fixed codes. Keep raw upstream
+requests, responses, error details, job handles, credentials, private
+keys and checkpoint data out of all public fields, including messages,
+results and discovery. Schema checks cannot establish that text is safe.
+
 ## Cancellation
 
 `POST /tasks/{task_id}/cancel` takes no body. The SDK confirms a durable cancellation intent with `202 {"task_id":"..."}`. A retry uses the same intent identity and cannot enqueue additional cancellation work. An unknown task returns `404`. A terminal outcome already observed before acceptance returns `409`.

@@ -16,6 +16,7 @@
     "meta": {
       "type": "object",
       "properties": {
+        "bridge": { "$ref": "bridge.schema.json" },
         "interaction": { "$ref": "interaction.schema.json#/$defs/state" },
         "conversation": { "$ref": "conversation.schema.json#/$defs/metadata" },
         "revision_usage": { "$ref": "conversation.schema.json#/$defs/revisionUsage" },
@@ -37,6 +38,18 @@
     "spec_version": { "const": "1.0" }
   },
   "allOf": [
+    {
+      "if": {
+        "required": ["meta"],
+        "properties": { "meta": { "required": ["bridge"] } }
+      },
+      "then": {
+        "properties": { "meta": { "properties": { "conversation": false } } },
+        "if": { "properties": { "meta": { "properties": { "bridge": { "required": ["code"] } } } } },
+        "then": { "properties": { "status": { "const": "failed" } } },
+        "else": { "properties": { "status": { "const": "running" } } }
+      }
+    },
     {
       "if": {
         "required": ["meta"],
