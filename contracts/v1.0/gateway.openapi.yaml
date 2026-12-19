@@ -17,6 +17,8 @@ info:
     Preserve the entire service~id in SDK requests and responses. Existing local
     IDs remain usable on registered paths. The SDK can return a detail problem
     while Gateway errors use error.code, error.message and error.request_id.
+    The SDK agent-facing MCP Tasks server is a separate application.
+    These task aliases supply neither /mcp nor MCP principal binding.
     Coordinator sessions and turns stay outside Gateway.
 servers:
   - url: /

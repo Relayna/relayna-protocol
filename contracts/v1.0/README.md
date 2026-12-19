@@ -273,6 +273,60 @@ When scoped inference is enabled in standalone Cell, SDK status may include `met
 
 Cursors are opaque and scoped to the service and task's status journal. Compare them for identity, pass them back unchanged, and use broker order instead of trying to sort them. A cursor that cannot be resolved yields an SSE `gap` and closes the stream. History reports the same condition as `410 Gone` with `{"detail":{"earliest_event_id":"..."}}`. In both cases `earliest_event_id` can be null when no status remains. On a gap, discard the stale cursor, consult latest status if needed, and restart without a cursor to include the earliest retained event. Passing the earliest ID as `after` would skip that event. Retention limits historical replay and deduplication. Studio should report an incomplete timeline when retained evidence has a gap.
 
+## MCP Tasks for agents
+
+Use the [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28)
+and [Tasks extension](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks)
+for wire formats and negotiation. The following binding describes the
+[SDK 1.19.0 server](https://github.com/Relayna/relayna-sdk/blob/fe7d3b876ac7546eb392661de1efe6c91207b8c6/src/relayna/bridge/tasks.py).
+Its optional Streamable HTTP application exposes `POST /mcp` for **one**
+standard, read-only, cancellable text service. See the eligibility schema in
+`x-relayna-mcp-tasks` in [SDK OpenAPI](openapi.yaml). A matching profile
+alone says nothing about whether this application is mounted.
+
+The outbound [MCPBridge client](https://github.com/Relayna/relayna-sdk/blob/fe7d3b876ac7546eb392661de1efe6c91207b8c6/src/relayna/bridge/_mcp.py)
+lets a worker call one configured upstream tool. An agent-facing server
+can wrap a compatible service even when the worker uses HTTP. Neither
+direction enables the other. Gateway 1.11.1's [registered task routes](https://github.com/Relayna/relayna-gateway/blob/ce47a85aed312a7416fb0678520d36639041b9a9/crates/gateway-proxy/src/pingora_plane.rs#L4736)
+and [global task aliases](https://github.com/Relayna/relayna-gateway/blob/ce47a85aed312a7416fb0678520d36639041b9a9/crates/gateway-proxy/src/task_api.rs#L20)
+provide no MCP Tasks mount or ownership check.
+
+### Admit an agent request
+
+Protect the entire mount, including discovery. Authorize each request
+using a stable tenant-scoped principal from trusted authentication.
+Bind ownership before submitting work. Recheck owner, access and lifetime
+on every lookup and cancellation. Keep ownership private and retained with
+the task for at least its advertised lifetime. For well-formed IDs, return
+the same `-32602` unknown-task error for foreign, missing and expired tasks.
+Expiry limits MCP access and does not cancel work. Protect any parallel
+portable routes independently. A task ID alone grants no access.
+
+Follow the [agent example](https://github.com/Relayna/relayna-sdk/blob/fe7d3b876ac7546eb392661de1efe6c91207b8c6/examples/bridge_tasks.py)
+using protocol `2026-07-28`. Declare `io.modelcontextprotocol/tasks` in
+client capabilities on each request. SDK 1.19.0 rejects a tool call
+missing this capability before admission with `-32021`.
+
+| Operation | SDK binding |
+| --- | --- |
+| `server/discover` | Check for the Tasks extension in the server's capabilities. Portable feature flags cannot negotiate MCP. |
+| `tools/list` | Read the authorized tool name and input schema. |
+| `tools/call` | Submit validated arguments to that tool. The server verifies lookup before returning `resultType: "task"`. Save the opaque `taskId`. Each new call can create new work. |
+| `tasks/get` | Poll with the same `taskId` at the suggested interval. Inspect both task status and nested tool result. |
+| `tasks/cancel` | Request cooperative cancellation. The `resultType: "complete"` reply acknowledges this request. Poll again because completion can win. |
+
+### Interpret the result
+
+For example, a report waiting for its worker appears as `working`. On
+Relayna completion, the MCP task is `completed` and its tool result
+contains the public report text with `isError: false`. On Relayna failure,
+the task is also `completed`, with `isError: true` and generic text
+`Operation failed`. Keep private failure details out of agent responses.
+Cancellation that wins appears as `cancelled`. Use `tasks/get` to retrieve
+the outcome. This SDK binding supports polling only. It has no
+`tasks/update`, task listing, separate result method or push notifications.
+Use the [portable interaction routes](#send-an-interaction) for approvals.
+
 ## Status over WebSocket
 
 The optional [SDK 1.19.0 router](https://github.com/Relayna/relayna-sdk/blob/fe7d3b876ac7546eb392661de1efe6c91207b8c6/src/relayna/bridge/_websocket.py)
