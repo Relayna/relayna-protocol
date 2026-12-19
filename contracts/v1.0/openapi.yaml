@@ -13,6 +13,23 @@ info:
     See README.md in this directory for lifecycle, replay, and compatibility rules.
 servers:
   - url: /
+x-relayna-mcp-tasks:
+  description: |
+    Optional, separately authenticated Streamable HTTP application in SDK
+    1.19.0. See README.md for principal ownership and outcome mapping.
+    This eligibility check alone does not advertise the mount.
+  path: /mcp
+  protocolVersion: '2026-07-28'
+  extension: io.modelcontextprotocol/tasks
+  specification: https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks
+  operations: [server/discover, tools/list, tools/call, tasks/get, tasks/cancel]
+  serviceProfileSchema:
+    $ref: schemas/service-profile.schema.json
+    properties:
+      mode: {const: standard}
+      side_effects: {const: read_only}
+      output: {const: text}
+      cancellation: {const: true}
 x-relayna-status-websocket:
   path: /ws/{task_id}
   description: |

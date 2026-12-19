@@ -1474,3 +1474,32 @@ class BridgeTests(SchemaTests):
             self.assertEqual(parts.get("id"), frame["data"].get("event_id"))
             frames.append(frame)
         self.assertEqual(frames, [{"event": "ready", "data": {}}, {"event": "status", "data": last}])
+
+    def test_agent_binding_is_separate_and_restricted_to_eligible_services(self):
+        binding = OPENAPI["x-relayna-mcp-tasks"]
+        self.assertEqual(binding["path"], "/mcp")
+        self.assertEqual(binding["extension"], "io.modelcontextprotocol/tasks")
+        self.assertEqual(binding["protocolVersion"], "2026-07-28")
+        self.assertIn(binding["protocolVersion"], binding["specification"])
+        self.assertCountEqual(
+            binding["operations"], ["server/discover", "tools/list", "tools/call", "tasks/get", "tasks/cancel"]
+        )
+        for document in (OPENAPI, GATEWAY_OPENAPI):
+            self.assertNotIn("/mcp", document["paths"])
+
+        ref = "#/x-relayna-mcp-tasks/serviceProfileSchema"
+        examples = sdk_examples("/relayna/capabilities")
+        for backend in ("spooltail", "rabbitmq_redis"):
+            profile = examples[f"report_{backend}"]["value"]["service_profile"]
+            check(profile, ref)
+            for change in (
+                {"mode": "interactive"},
+                {"mode": "conversational"},
+                {"side_effects": "external"},
+                {"output": "sources"},
+                {"cancellation": False},
+            ):
+                candidate = profile | change
+                check(candidate, "schemas/service-profile.schema.json")
+                self.assert_invalid(ref, [candidate])
+            self.assert_invalid(ref, [without(profile, key) for key in profile])
