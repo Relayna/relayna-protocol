@@ -2,7 +2,7 @@
 
 A portable worker uses one handler on **Spooltail** or **RabbitMQ with Redis**. Choose its mode from the decisions a caller needs to make. Choose its backend when deploying. A client uses the same HTTP requests, task IDs and replay cursors on both.
 
-Contract collection 1.1.0 describes the optional service profiles. Use SDK 1.18.0 and the corresponding Examples checkout. The pinned [compatibility stack](quickstart.md) remains a Spooltail echo test. Existing services can keep their current transports, SDK APIs and release pins.
+Collection 1.2.0 preserves the optional service profiles introduced in 1.1.0 and adds [Bridge support](bridge.md). The six examples below use SDK 1.18.0 and the corresponding Examples checkout. The pinned [compatibility stack](quickstart.md) remains a Spooltail echo test. Existing services can keep their current transports, SDK APIs and release pins.
 
 [SDK OpenAPI](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/openapi.yaml) · [Gateway OpenAPI](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/gateway.openapi.yaml) · [Coordinator OpenAPI](https://github.com/Relayna/relayna-protocol/blob/main/contracts/preview/coordinator.openapi.yaml) · [Profile schema](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/service-profile.schema.json)
 

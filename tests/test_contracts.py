@@ -10,6 +10,8 @@ from openapi_spec_validator.readers import read_from_filename
 from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
+from deploy.smoke import parse_sse
+
 CONTRACT = Path(__file__).resolve().parents[1] / "contracts" / "v1.0"
 OPENAPI, OPENAPI_URI = read_from_filename(str(CONTRACT / "openapi.yaml"))
 GATEWAY_OPENAPI, GATEWAY_URI = read_from_filename(str(CONTRACT / "gateway.openapi.yaml"))
@@ -1467,11 +1469,10 @@ class BridgeTests(SchemaTests):
         ws = OPENAPI["x-relayna-status-websocket"]
         check({"task_id": history["task_id"], "after": first["event_id"]}, ws["subscriptionSchema"]["$ref"])
         frames = []
-        for block in stream.strip().split("\n\n"):
-            parts = dict(line.split(": ", 1) for line in block.splitlines())
-            frame = {"event": parts["event"], "data": json.loads(parts["data"])}
+        for kind, cursor, data in parse_sse(stream):
+            frame = {"event": kind, "data": data}
             check(frame, ws["messageSchema"]["$ref"])
-            self.assertEqual(parts.get("id"), frame["data"].get("event_id"))
+            self.assertEqual(cursor, data.get("event_id"))
             frames.append(frame)
         self.assertEqual(frames, [{"event": "ready", "data": {}}, {"event": "status", "data": last}])
 
@@ -1503,3 +1504,97 @@ class BridgeTests(SchemaTests):
                 check(candidate, "schemas/service-profile.schema.json")
                 self.assert_invalid(ref, [candidate])
             self.assert_invalid(ref, [without(profile, key) for key in profile])
+
+
+def bridge_preview(events):
+    """Check contiguous, possibly redelivered deltas in append order for one task."""
+    parts = []
+    for event in events:
+        bridge = event.get("meta", {}).get("bridge", {})
+        if bridge.get("phase") != "streaming":
+            continue
+        sequence, delta = bridge["sequence"], bridge["delta"]
+        if sequence == len(parts) + 1:
+            parts.append(delta)
+        elif not 1 <= sequence <= len(parts) or parts[sequence - 1] != delta:
+            raise ValueError("Incomplete or inconsistent Bridge preview")
+    return "".join(parts)
+
+
+class BridgeTraceTests(SchemaTests):
+    def setUp(self):
+        self.traces = json.loads((CONTRACT / "examples" / "bridge-1.2.0.json").read_text(encoding="utf-8"))
+
+    def check_response(self, instance, sdk_schema, gateway_response):
+        check(instance, f"#/components/schemas/{sdk_schema}")
+        response = GATEWAY_OPENAPI["components"]["responses"][gateway_response]
+        check(instance, response["content"]["application/json"]["schema"]["$ref"], GATEWAY_URI)
+
+    def check_trace(self, case, history):
+        request = case["submission"]
+        task_id = request["task_id"]
+        check(request, "#/components/schemas/TaskSubmission")
+        check(request, "#/components/schemas/QualifiedSubmission", GATEWAY_URI)
+        self.check_response(case["receipt"], "TaskAccepted", "Accepted")
+        self.assertEqual(case["receipt"]["task_id"], task_id)
+        self.check_response(history, "TaskHistory", "History")
+        events = history["events"]
+        self.assertEqual(history["count"], len(events))
+        self.assertEqual(history["task_id"], task_id)
+        self.assertEqual({event["task_id"] for event in events}, {task_id})
+        self.assertEqual(len({event["event_id"] for event in events}), len(events))
+        terminals = [e for e in events if e["status"] in {"completed", "failed", "cancelled"}]
+        self.assertEqual(terminals, [events[-1]])
+        self.check_response({"task_id": task_id, "event": events[-1]}, "TaskStatus", "Latest")
+
+    def test_qualified_stream_from_submission_to_terminal_replay(self):
+        self.assertEqual(self.traces["collection"], OPENAPI["info"]["version"])
+        stream = self.traces["stream"]
+        self.check_trace(stream, stream["history"])
+        profile = sdk_examples("/relayna/capabilities")["bridge_stream"]["value"]["service_profile"]
+        Draft202012Validator(profile["input_schema"]).validate(stream["submission"]["payload"])
+        first, second, last = stream["history"]["events"]
+        self.assertEqual(stream["after"], first["event_id"])
+        self.assertEqual(first, SCHEMAS["status-websocket.schema.json"]["examples"][1]["data"])
+        media = OPENAPI["paths"]["/events/{task_id}"]["get"]["responses"]["200"]["content"]["text/event-stream"]
+        replay = parse_sse(media["examples"]["bridge_stream"]["value"])
+        self.assertEqual(
+            replay, [("ready", None, {}), ("status", second["event_id"], second), ("status", last["event_id"], last)]
+        )
+        for frame in stream["websocket"]:
+            check(frame, "schemas/status-websocket.schema.json")
+        self.assertEqual(stream["websocket"], [{"event": kind, "data": data} for kind, _, data in replay])
+        self.assertEqual(bridge_preview([first, first, second, last]), last["result"]["text"])
+        self.assertEqual(last["result"]["text"], "November report")
+        conflict = first | {"meta": {"bridge": first["meta"]["bridge"] | {"delta": "changed"}}}
+        for incomplete in ([second], [second, first], [first, conflict]):
+            with self.assertRaises(ValueError):
+                bridge_preview(incomplete)
+
+    def test_effect_decision_receipt_and_rejected_sdk_1190_shapes(self):
+        case = self.traces["effect"]
+        waiting, feedback, receipt = case["waiting"], case["feedback"], case["received"]
+        question = waiting["meta"]["interaction"]
+        applied = feedback["meta"]["interaction"]
+        self.check_response(receipt, "InteractionReceipt", "QualifiedInteractionReceived")
+        self.assertEqual(receipt["task_id"], case["submission"]["task_id"])
+        self.assertEqual(applied["interaction_id"], receipt["interaction_id"])
+        self.assertEqual(applied["disposition"], "applied")
+        self.assertEqual(applied["revision"], question["revision"] + 1)
+        for approved, branch in ((True, "approved"), (False, "denied")):
+            command = case["decision"] | {"input": {"approved": approved}}
+            check(command, "#/components/schemas/InteractionRequest")
+            self.assertEqual(command["interaction_id"], receipt["interaction_id"])
+            self.assertEqual(command["question_id"], question["question"]["id"])
+            self.assertEqual(command["expected_revision"], question["revision"])
+            events = [waiting, feedback, *case[branch]]
+            self.check_trace(case, {"task_id": receipt["task_id"], "count": len(events), "events": events})
+            for event in events:
+                check(event, "#/components/schemas/InteractiveStatusEvent")
+            for event in case[branch]:
+                self.assertEqual(event["meta"]["interaction"]["revision"], applied["revision"])
+                missing = event | {"meta": without(event["meta"], "interaction")}
+                self.assert_invalid("#/components/schemas/InteractiveStatusEvent", [missing])
+        self.assertEqual([e["status"] for e in case["approved"]], ["running", "completed"])
+        self.assertEqual([e["status"] for e in case["denied"]], ["failed"])
+        self.assertEqual(case["denied"][0]["meta"]["bridge"]["code"], "approval_denied")

@@ -9,9 +9,28 @@ name grants access to an operation. Read discovery for the selected service
 and check the caller's grants. Legacy services without a portable profile
 can continue using the original task routes.
 
+## Download the contracts
+
+Use the [v1.2.0 release](https://github.com/Relayna/relayna-protocol/releases/tag/v1.2.0)
+for a fixed copy of the SDK and Gateway OpenAPI documents, JSON Schemas
+and [Bridge examples](bridge.md). From an empty directory, download
+the ZIP and verify its checksum before extracting it.
+
+```sh
+base=https://github.com/Relayna/relayna-protocol/releases/download/v1.2.0
+curl -fLO "$base/relayna-contracts-1.2.0.zip"
+curl -fLO "$base/SHA256SUMS"
+shasum -a 256 -c SHA256SUMS
+unzip relayna-contracts-1.2.0.zip
+```
+
+Keep the files under `contracts/v1.0/` together for relative references.
+The [source tree](https://github.com/Relayna/relayna-protocol/tree/v1.2.0)
+also contains the guides, tests, coordinator preview and deployment fixture.
+
 ## Identify the version you are testing
 
-At the [verified main revision](https://github.com/Relayna/relayna-protocol/commit/73272a77fa9bd8e6130ec3c95fed62da2dc287f8), Protocol had no release tags or GitHub releases. **v1.0** names the single-task contract directory. Use the commit and directory together to identify the source you validated. The examples, tests and bundled deployment scripts describe that checkout. Component releases advance independently.
+The Git tag `v1.2.0` selects the collection. **v1.0** names the single-task contract directory. Record the tag or commit with the directory you validate. Component releases advance independently.
 
 | Value | What it tells you |
 | --- | --- |
@@ -60,7 +79,7 @@ The component repositories each own their release channel. The development stack
 
 | Component | Channel | Selection |
 | --- | --- | --- |
-| Protocol | [Versioned specs](https://github.com/Relayna/relayna-protocol) | Use the published contract directory at a Git commit. |
+| Protocol | [Protocol releases](https://github.com/Relayna/relayna-protocol/releases) | Pin the collection tag or commit and select the task profile by directory. |
 | Gateway | [Gateway releases](https://github.com/Relayna/relayna-gateway/releases) | Use the source revision or an OCI manifest digest from the existing Gateway registry. |
 | Python SDK | [SDK releases](https://github.com/Relayna/relayna-sdk/releases) | Use the selected SDK package and matching reference app. |
 | Studio | [Studio releases](https://github.com/Relayna/relayna-studio/releases) | Use the paired Studio backend and frontend artifacts. Both images build from the pinned Studio revision. The backend resolves the SDK from its own lockfile. |

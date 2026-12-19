@@ -1,6 +1,6 @@
 # Relayna Protocol
 
-**Contract collection 1.2.0** · [Changelog](CHANGELOG.md) · [Version compatibility](docs/components.md)
+**[Contract collection 1.2.0](https://github.com/Relayna/relayna-protocol/releases/tag/v1.2.0)** · [Changelog](CHANGELOG.md) · [Version compatibility](docs/components.md)
 
 Relayna Protocol defines how a client submits one task, how a worker reports its outcome, and how readers resume a task's history. This repository contains the **v1.0 single-task profile**, its JSON Schemas and OpenAPI documents, and executable compatibility checks.
 
@@ -9,6 +9,12 @@ Relayna Protocol defines how a client submits one task, how a worker reports its
 [![The example task-42 moves from submission to durable work, processing and completion. The client resumes after status-r9 to read status-h3.](docs/architecture.svg)](docs/architecture.svg)
 
 A `202` confirms publication. Read the terminal status for the result. [Follow the IDs in this example](docs/trace.md) across the SDK, Spooltail, Studio, optional Cell execution and Gateway usage.
+
+## Use collection 1.2.0
+
+Download [the contract ZIP](https://github.com/Relayna/relayna-protocol/releases/download/v1.2.0/relayna-contracts-1.2.0.zip) for the SDK and Gateway OpenAPI documents, JSON Schemas and Bridge examples. Keep `contracts/v1.0/` together so references resolve offline. For the guides and test suite, use the [tagged source](https://github.com/Relayna/relayna-protocol/tree/v1.2.0).
+
+[Bridge](docs/bridge.md) adds optional progress, streamed text, failure codes and separately authorized WebSocket and MCP Tasks bindings. Existing clients can continue using ordinary status and replay with `spec_version: "1.0"`.
 
 ## Check a checkout
 
@@ -24,15 +30,14 @@ python --version
 python -m unittest discover -s tests -p 'test_contracts.py'
 ```
 
-[![Python 3.12.16 reports six passing contract tests and OK at revision 73272a77fa9b.](docs/assets/contract-validation.png)](docs/assets/contract-validation.png)
-
-*Local validation on untagged main at [73272a77fa9b](https://github.com/Relayna/relayna-protocol/commit/73272a77fa9bd8e6130ec3c95fed62da2dc287f8). Each dot is one passing test. The suite checks the checked-in examples independently of any running deployment.*
+At `v1.2.0`, expect 39 contract tests and `OK`. To check a running SDK on both portable backends, follow [live Bridge validation](docs/validation.md#validate-bridge-on-both-backends).
 
 ## Choose a starting point
 
 | Goal | Start here |
 | --- | --- |
 | Build or migrate standard, interactive and conversational services on Spooltail or RabbitMQ with Redis | [Portable services guide](docs/portable-services.md) and [discovery rules](contracts/v1.0/README.md#portable-services) |
+| Follow public Bridge progress, reconcile effects or connect an agent | [Bridge integration guide](docs/bridge.md) and [versioned examples](contracts/v1.0/examples/bridge-1.2.0.json) |
 | Implement submission, status, history or SSE | [SDK service OpenAPI](contracts/v1.0/openapi.yaml) and [trace a task](docs/trace.md) |
 | Add opt-in questions, approvals or custom actions | [Interactive task contract](contracts/v1.0/README.md#interactive-tasks) and [translation trace](docs/trace.md#follow-an-interactive-task) |
 | Support messages, streaming, restore and per-version usage | [Conversational services](contracts/v1.0/README.md#conversational-services) |

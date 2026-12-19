@@ -1,6 +1,8 @@
 # Relayna Protocol
 
-Use the **v1.0 single-task profile** to submit a task once, follow its status across worker attempts and recover the result after a disconnect. The pinned deployment uses a Spooltail-backed SDK service. The optional [portable services preview](portable-services.md) supports standard, interactive and conversational workers on Spooltail or RabbitMQ with Redis.
+[Collection 1.2.0](components.md#download-the-contracts) adds optional [Bridge support](bridge.md). Follow a streamed report, resume after a disconnect and check an approval decision.
+
+Use the **v1.0 single-task profile** to submit a task once, follow its status across worker attempts and recover the result after a disconnect. The pinned deployment uses a Spooltail-backed SDK service. The optional [portable services profile](portable-services.md) supports standard, interactive and conversational workers on Spooltail or RabbitMQ with Redis.
 
 [Validate the examples locally](validation.md) · [Trace task-42](trace.md) · [Check version compatibility](components.md)
 
@@ -27,6 +29,7 @@ Use the [wire specification](https://github.com/Relayna/relayna-protocol/tree/ma
 
 | Boundary | Source under `contracts/v1.0/` |
 | --- | --- |
+| [Bridge updates and optional bindings](bridge.md) | [bridge.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/bridge.schema.json) and [status-websocket.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/status-websocket.schema.json) |
 | SDK routes, HTTP responses and server-sent events | [openapi.yaml](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/openapi.yaml) and [sdk-http.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/sdk-http.schema.json) |
 | Submission, canonical work and status | [task-envelope.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/task-envelope.schema.json) and [status-event.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/status-event.schema.json) |
 | Discovery, broker counters and Cell inference | [service-capability.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/service-capability.schema.json) and [observations.schema.json](https://github.com/Relayna/relayna-protocol/blob/main/contracts/v1.0/schemas/observations.schema.json) |

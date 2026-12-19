@@ -965,6 +965,20 @@ paths:
                     event: status
                     data: {"task_id":"translate-3","event_id":"done-j","status":"completed","timestamp":"2026-11-27T16:00:09Z","spec_version":"1.0","meta":{"interaction":{"revision":3,"allowed_actions":[]},"conversation":{"content_revision":3,"parent_content_revision":1},"revision_usage":{"latency_ms":2,"reused_segments":1}},"result":{"text":"Bonjour tout le monde."}}
 
+                bridge_stream:
+                  summary: Resume reports~nov after update-z
+                  value: |+
+                    event: ready
+                    data: {}
+
+                    id: update-a
+                    event: status
+                    data: {"task_id":"reports~nov","event_id":"update-a","status":"running","timestamp":"2026-12-18T09:00:02Z","spec_version":"1.0","meta":{"bridge":{"phase":"streaming","sequence":2,"delta":" report"}}}
+
+                    id: done-b
+                    event: status
+                    data: {"task_id":"reports~nov","event_id":"done-b","status":"completed","timestamp":"2026-12-18T09:00:03Z","spec_version":"1.0","result":{"text":"November report"}}
+
                 superseded:
                   summary: A new edit interrupts one render, then cancellation stops its replacement
                   value: |+
